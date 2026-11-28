@@ -1,0 +1,99 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/supabase/server';
+import { getActiveWorkspace } from '@/lib/workspace';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { mapWithConcurrency, scoreLeadProfile } from '@/lib/decision-engine';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * POST /api/leads/score
+ * Scores up to 50 workspace leads for `buyer_role` and `icp_fit_score` using Gemini Decision 1.
+ */
+export async function POST(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+    const body = await request.json().catch(() => ({}));
+    const leadIds = Array.isArray(body.leadIds)
+      ? body.leadIds.filter((id: any) => typeof id === 'string').slice(0, 50)
+      : [];
+    const limit = Math.min(Math.max(1, Number(body.limit || 50)), 50);
+    const force = body.force === true;
+
+    const admin = createAdminClient();
+    let query = admin
+      .from('leads')
+      .select('id, email, first_name, last_name, job_title, company, website, scored_at')
+      .eq('workspace_id', workspace.id)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (leadIds.length > 0) {
+      query = query.in('id', leadIds);
+    }
+    if (!force) {
+      query = query.is('scored_at', null);
+    }
+
+    const { data: targetLeads, error: qErr } = await query;
+    if (qErr) {
+      return NextResponse.json({ success: false, error: qErr.message }, { status: 500 });
+    }
+
+    if (!targetLeads || targetLeads.length === 0) {
+      return NextResponse.json({
+        success: true,
+        scored: 0,
+        message: 'All targeted leads are already scored.',
+        results: [],
+      });
+    }
+
+    const scoredResults = await mapWithConcurrency(targetLeads, 5, async (lead) => {
+      const score = await scoreLeadProfile({
+        email: lead.email,
+        firstName: lead.first_name,
+        lastName: lead.last_name,
+        jobTitle: lead.job_title,
+        company: lead.company,
+        website: lead.website,
+      });
+
+      const scoredAt = new Date().toISOString();
+      await admin
+        .from('leads')
+        .update({
+          buyer_role: score.buyer_role,
+          icp_fit_score: score.icp_fit_score,
+          scored_at: scoredAt,
+        })
+        .eq('id', lead.id)
+        .eq('workspace_id', workspace.id);
+
+      return {
+        id: lead.id,
+        buyer_role: score.buyer_role,
+        icp_fit_score: score.icp_fit_score,
+        scored_at: scoredAt,
+        model: score.model,
+      };
+    });
+
+    return NextResponse.json({
+      success: true,
+      scored: scoredResults.length,
+      results: scoredResults,
+    });
+  } catch (err: any) {
+    console.error('POST /api/leads/score error:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Lead scoring failed' },
+      { status: 500 }
+    );
+  }
+}

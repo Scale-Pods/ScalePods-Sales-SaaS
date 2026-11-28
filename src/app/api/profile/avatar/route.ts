@@ -1,0 +1,163 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+
+export const dynamic = 'force-dynamic';
+
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const ALLOWED_MIME_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+};
+
+async function ensureAvatarsBucket(admin: ReturnType<typeof createAdminClient>) {
+  const { data: bucket } = await admin.storage.getBucket('avatars');
+  if (!bucket) {
+    const { error } = await admin.storage.createBucket('avatars', {
+      public: true,
+      fileSizeLimit: MAX_AVATAR_BYTES,
+      allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    });
+    if (error && !error.message?.toLowerCase().includes('already exists')) {
+      throw new Error(`Failed creating avatars bucket: ${error.message}`);
+    }
+  } else if (!bucket.public) {
+    await admin.storage.updateBucket('avatars', {
+      public: true,
+      fileSizeLimit: MAX_AVATAR_BYTES,
+      allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const { user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const formData = await request.formData();
+    const file = formData.get('file');
+    if (!(file instanceof File)) {
+      return NextResponse.json(
+        { success: false, error: 'No image file provided.' },
+        { status: 400 }
+      );
+    }
+
+    const ext = ALLOWED_MIME_EXT[file.type];
+    if (!ext) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid file type. Upload a PNG, JPG, or WebP image.' },
+        { status: 400 }
+      );
+    }
+
+    if (file.size <= 0 || file.size > MAX_AVATAR_BYTES) {
+      return NextResponse.json(
+        { success: false, error: 'Profile image must be 2 MB or smaller.' },
+        { status: 400 }
+      );
+    }
+
+    const admin = createAdminClient();
+    await ensureAvatarsBucket(admin);
+
+    // Clean up prior files for this user so storage stays bounded
+    const { data: existingFiles } = await admin.storage.from('avatars').list(user.id);
+    if (existingFiles && existingFiles.length > 0) {
+      const oldPaths = existingFiles.map((f) => `${user.id}/${f.name}`);
+      await admin.storage.from('avatars').remove(oldPaths).catch(() => {});
+    }
+
+    const objectPath = `${user.id}/avatar-${Date.now()}.${ext}`;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+
+    const { error: uploadErr } = await admin.storage
+      .from('avatars')
+      .upload(objectPath, bytes, {
+        contentType: file.type,
+        cacheControl: '3600',
+        upsert: true,
+      });
+
+    if (uploadErr) {
+      return NextResponse.json(
+        { success: false, error: uploadErr.message || 'Avatar upload failed' },
+        { status: 500 }
+      );
+    }
+
+    const { data: pubData } = admin.storage.from('avatars').getPublicUrl(objectPath);
+    const avatarUrl = pubData?.publicUrl || null;
+    if (!avatarUrl) {
+      return NextResponse.json(
+        { success: false, error: 'Could not resolve public avatar URL' },
+        { status: 500 }
+      );
+    }
+
+    const { error: metaErr } = await admin.auth.admin.updateUserById(user.id, {
+      user_metadata: {
+        ...(user.user_metadata || {}),
+        avatar_url: avatarUrl,
+      },
+    });
+
+    if (metaErr) {
+      return NextResponse.json(
+        { success: false, error: metaErr.message || 'Failed saving avatar URL' },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ success: true, avatar_url: avatarUrl });
+  } catch (err: any) {
+    console.error('POST /api/profile/avatar error:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed uploading profile picture' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const { user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const admin = createAdminClient();
+    const { data: existingFiles } = await admin.storage.from('avatars').list(user.id);
+    if (existingFiles && existingFiles.length > 0) {
+      const oldPaths = existingFiles.map((f) => `${user.id}/${f.name}`);
+      await admin.storage.from('avatars').remove(oldPaths).catch(() => {});
+    }
+
+    const { error: metaErr } = await admin.auth.admin.updateUserById(user.id, {
+      user_metadata: {
+        ...(user.user_metadata || {}),
+        avatar_url: null,
+      },
+    });
+
+    if (metaErr) {
+      return NextResponse.json(
+        { success: false, error: metaErr.message || 'Failed removing profile picture' },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ success: true, avatar_url: null });
+  } catch (err: any) {
+    console.error('DELETE /api/profile/avatar error:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed removing profile picture' },
+      { status: 500 }
+    );
+  }
+}

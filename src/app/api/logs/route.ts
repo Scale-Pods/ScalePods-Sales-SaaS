@@ -1,0 +1,123 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/supabase/server';
+import {
+  getActiveWorkspace,
+  handleWorkspaceError,
+  requireWorkspaceRole,
+} from '@/lib/workspace';
+
+export const dynamic = 'force-dynamic';
+
+function csvCell(val: unknown): string {
+  const s = val === null || val === undefined ? '' : String(val);
+  // Prevent CSV formula injection in Excel/Sheets
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const guard = await requireWorkspaceRole(
+      supabase,
+      workspace,
+      user.id,
+      ['owner', 'admin'],
+      'Viewing security audit logs'
+    );
+    if (!guard.authorized) return guard.response;
+    const { searchParams } = new URL(request.url);
+    const actionFilter = searchParams.get('action')?.trim();
+    const format = searchParams.get('format')?.trim();
+    const rawLimit = Number(searchParams.get('limit') || 100);
+    const rawOffset = Number(searchParams.get('offset') || 0);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.floor(rawLimit)), 500) : 100;
+    const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+
+    // 1. Query Security Audit Logs (gracefully handle if migration 011 isn't applied yet)
+    let auditQuery = supabase
+      .from('audit_logs')
+      .select('id, actor_email, action, resource_type, resource_id, affected_count, ip_address, metadata, created_at')
+      .eq('workspace_id', workspace.id)
+      .order('created_at', { ascending: false })
+      .range(offset, offset + limit - 1);
+
+    if (actionFilter && actionFilter !== 'all') {
+      auditQuery = auditQuery.eq('action', actionFilter);
+    }
+
+    const { data: auditRows, error: auditErr } = await auditQuery;
+    const auditLogs = auditErr ? [] : auditRows || [];
+
+    if (format === 'csv') {
+      const header = ['Timestamp', 'Activity', 'Actor', 'Resource Type', 'Resource ID', 'Affected Count', 'IP Address'];
+      const lines = [
+        header.map(csvCell).join(','),
+        ...auditLogs.map((row: any) =>
+          [
+            row.created_at,
+            row.action,
+            row.actor_email || 'system',
+            row.resource_type || '',
+            row.resource_id || '',
+            row.affected_count ?? 1,
+            row.ip_address || '',
+          ]
+            .map(csvCell)
+            .join(',')
+        ),
+      ];
+      return new NextResponse(lines.join('\n'), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="scalepods-audit-logs-${new Date().toISOString().slice(0, 10)}.csv"`,
+        },
+      });
+    }
+
+    // 2. Query Outbound/Inbound Message Logs
+    const { data: rows, error } = await supabase
+      .from('messages')
+      .select('id, email_account_id, direction, from_email, to_email, subject, message_id, received_at')
+      .eq('workspace_id', workspace.id)
+      .order('received_at', { ascending: false })
+      .limit(50);
+
+    if (error) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    }
+
+    const logs = (rows || []).map((m: any) => ({
+      id: m.id,
+      account_id: m.email_account_id || '',
+      sender_email: m.from_email,
+      recipient_email: m.to_email,
+      subject: m.subject || '(No Subject)',
+      gmail_message_id: m.message_id || null,
+      status: m.direction === 'inbound' ? 'received' : 'sent',
+      error_message: null,
+      sent_at: m.received_at ? new Date(m.received_at).getTime() : Date.now(),
+    }));
+
+    return NextResponse.json({
+      success: true,
+      logs,
+      auditLogs,
+      auditTableReady: !auditErr,
+    });
+  } catch (err: any) {
+    const wsErr = handleWorkspaceError(err);
+    if (wsErr) return wsErr;
+    console.error('Failed to retrieve logs:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to retrieve logs' },
+      { status: 500 }
+    );
+  }
+}

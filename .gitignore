@@ -1,0 +1,57 @@
+# Ignore everything in the repository root by default so legacy n8n backups,
+# scratch scripts, QA screenshots, and secrets are never accidentally committed.
+/*
+
+# Allowlist: Core Production & Deployment Files
+!.gitignore
+!.env.example
+!README.md
+!package.json
+!package-lock.json
+!next.config.*
+!tsconfig.json
+!postcss.config.*
+!tailwind.config.*
+!middleware.ts
+!middleware.js
+!proxy.ts
+
+# Allowlist: Application Source, Public Assets & Migrations
+!src/
+!public/
+!supabase/
+supabase/*
+!supabase/migrations/
+
+# Allowlist: Cloudflare Cron Worker
+!cloudflare-cron/
+cloudflare-cron/.dev.vars
+cloudflare-cron/.wrangler/
+cloudflare-cron/node_modules/
+
+# Allowlist: VPS / Local Background Worker ONLY (exclude all QA/eval/verify/seed/test scripts)
+!scripts/
+scripts/*
+!scripts/worker-runner.ts
+
+# Standard Build, Cache, Log & Secret Exclusions
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.log
+*.tmp
+*.tsbuildinfo
+.next/
+out/
+build/
+node_modules/
+.vercel/
+evals/
+playwright-report/
+test-results/
+qa_*.png
+step_*.png
+final_step_*.png
+.DS_Store

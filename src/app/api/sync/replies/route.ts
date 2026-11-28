@@ -1,0 +1,33 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/supabase/server';
+import { getActiveWorkspace } from '@/lib/workspace';
+import { runSupabaseReplySync } from '@/lib/supabase-reply-sync';
+import { isAuthorizedCronRequest } from '@/lib/cron-auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(request: NextRequest) {
+  try {
+    const isCronAuthorized = isAuthorizedCronRequest(request);
+
+    let workspaceId: string | undefined = undefined;
+
+    if (!isCronAuthorized) {
+      const { supabase, user } = await getSessionUser(request);
+      if (!user) {
+        return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+      }
+      const workspace = await getActiveWorkspace(supabase, user);
+      workspaceId = workspace.id;
+    }
+
+    const result = await runSupabaseReplySync({ workspaceId });
+    return NextResponse.json(result);
+  } catch (err: any) {
+    console.error('POST /api/sync/replies error:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to sync replies' },
+      { status: 500 }
+    );
+  }
+}

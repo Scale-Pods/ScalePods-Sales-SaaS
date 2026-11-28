@@ -1,0 +1,53 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/supabase/server';
+import { getActiveWorkspace } from '@/lib/workspace';
+
+export const dynamic = 'force-dynamic';
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const { supabase, user } = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const workspace = await getActiveWorkspace(supabase, user);
+    const body = await request.json();
+    const messageId = typeof body.messageId === 'string' ? body.messageId : '';
+    const feedback = body.feedback === 'up' || body.feedback === 'down' ? body.feedback : null;
+
+    if (!messageId || !feedback) {
+      return NextResponse.json({ success: false, error: 'messageId and up/down feedback required' }, { status: 400 });
+    }
+
+    // Ownership check (strict workspace + user isolation)
+    const { data: ownedMsg } = await supabase
+      .from('ai_agent_messages')
+      .select('id, ai_agent_sessions!inner(user_id)')
+      .eq('id', messageId)
+      .eq('workspace_id', workspace.id)
+      .eq('ai_agent_sessions.user_id', user.id)
+      .maybeSingle();
+
+    if (!ownedMsg) {
+      return NextResponse.json({ success: false, error: 'Message not found' }, { status: 404 });
+    }
+
+    const { error } = await supabase
+      .from('ai_agent_messages')
+      .update({ feedback })
+      .eq('id', messageId)
+      .eq('workspace_id', workspace.id);
+
+    if (error) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, feedback });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed updating feedback' },
+      { status: 500 }
+    );
+  }
+}
