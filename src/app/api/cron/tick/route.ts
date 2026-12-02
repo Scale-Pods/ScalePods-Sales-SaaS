@@ -70,9 +70,20 @@ async function handleCronTick(request: NextRequest) {
     let dispatchResult: any = null;
     let pruned: any = null;
 
-    // 1. Reply Sync first so incoming replies/bounces suppress due follow-ups on the same tick
+    // 1. Reply Sync first (bounded to 25s so dispatch always has budget inside 45s)
     try {
-      syncResult = await runSupabaseReplySync();
+      let syncTimer: ReturnType<typeof setTimeout> | undefined;
+      syncResult = await Promise.race([
+        runSupabaseReplySync({ perAccountTimeoutMs: 15_000, concurrency: 3 }),
+        new Promise((resolve) => {
+          syncTimer = setTimeout(
+            () => resolve({ partial: true, reason: 'sync_soft_budget_25s' }),
+            25_000
+          );
+        }),
+      ]).finally(() => {
+        if (syncTimer) clearTimeout(syncTimer);
+      });
     } catch (syncErr: any) {
       syncResult = { error: syncErr?.message || 'reply_sync_error' };
     }

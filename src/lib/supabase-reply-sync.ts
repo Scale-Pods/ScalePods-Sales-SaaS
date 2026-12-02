@@ -811,6 +811,8 @@ export async function runSupabaseReplySync(options?: {
   workspaceId?: string;
   accountId?: string;
   limitPerAccount?: number;
+  perAccountTimeoutMs?: number;
+  concurrency?: number;
 }): Promise<SupabaseSyncResult> {
   const globalObj = globalThis as any;
   if (globalObj[GLOBAL_SYNC_LOCK_KEY]) {
@@ -862,8 +864,10 @@ export async function runSupabaseReplySync(options?: {
     const autoPausedCampaigns: string[] = [];
     const details: any[] = [];
     const limit = options?.limitPerAccount || 25;
+    const perAccountTimeoutMs = options?.perAccountTimeoutMs ?? 20_000;
+    const workerCount = Math.max(1, Math.min(options?.concurrency ?? 3, accounts.length));
 
-    for (const account of accounts) {
+    const syncOneAccount = async (account: any) => {
       try {
         const internalAccount = buildInternalAccountRecord(account);
 
@@ -1165,7 +1169,40 @@ export async function runSupabaseReplySync(options?: {
           });
         }
       }
-    }
+    };
+
+    let nextIdx = 0;
+    const runAccountWithTimeout = async (account: any) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          syncOneAccount(account),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Account sync timed out after ${perAccountTimeoutMs}ms`)),
+              perAccountTimeoutMs
+            );
+          }),
+        ]);
+      } catch (timeoutErr: any) {
+        details.push({
+          accountEmail: account.email,
+          type: 'timeout',
+          error: timeoutErr?.message || 'Account sync timed out',
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (nextIdx < accounts.length) {
+          const current = accounts[nextIdx++];
+          await runAccountWithTimeout(current);
+        }
+      })
+    );
 
     totalProcessed = repliesFound + bouncesFound;
     logger.info({

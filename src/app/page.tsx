@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { SupabaseEmailAccountsView } from '@/components/SupabaseEmailAccountsView';
 import { SupabaseCampaignsView } from '@/components/SupabaseCampaignsView';
 import { SupabaseUniboxView } from '@/components/SupabaseUniboxView';
+import { SupabaseCrmView } from '@/components/SupabaseCrmView';
 import SupabaseAiSettingsView from '@/components/SupabaseAiSettingsView';
 import { SecurityAuditLog } from '@/components/ActivityLog';
 import { AccountSecurityModal } from '@/components/AccountSecurityModal';
@@ -81,6 +82,7 @@ import {
   Coins,
   ShieldCheck,
   Loader2,
+  Briefcase,
 } from 'lucide-react';
 
 type TabView =
@@ -88,6 +90,7 @@ type TabView =
   | 'campaigns'
   | 'leads'
   | 'unibox'
+  | 'crm'
   | 'reports'
   | 'agents'
   | 'ai-settings'
@@ -110,6 +113,7 @@ const CORE_TABS: TabView[] = [
   'campaigns',
   'leads',
   'unibox',
+  'crm',
   'reports',
   'agents',
   'ai-settings',
@@ -483,6 +487,7 @@ function DashboardContent() {
     { id: 'campaigns' as TabView, label: 'Campaigns', icon: Send, badge: null },
     { id: 'leads' as TabView, label: 'Leads', icon: Users, badge: null },
     { id: 'unibox' as TabView, label: 'Unibox', icon: Inbox, badge: null },
+    { id: 'crm' as TabView, label: 'Sales CRM', icon: Briefcase, badge: null },
     { id: 'reports' as TabView, label: 'Reports', icon: BarChart3, badge: null },
     { id: 'agents' as TabView, label: 'AI Agents', icon: Bot, badge: null },
     { id: 'ai-settings' as TabView, label: 'AI Copilot', icon: Sparkles, badge: null },
@@ -498,6 +503,8 @@ function DashboardContent() {
         return 'Master Leads CRM';
       case 'unibox':
         return 'Unibox';
+      case 'crm':
+        return 'Sales CRM Pipeline';
       case 'reports':
         return 'Reports & Analytics';
       case 'agents':
@@ -950,6 +957,12 @@ function DashboardContent() {
 
             {activeTab === 'unibox' && (
               <SupabaseUniboxView onActiveThreadChange={setActiveThreadKey} />
+            )}
+
+            {activeTab === 'crm' && (
+              <div className="max-w-7xl mx-auto">
+                <SupabaseCrmView />
+              </div>
             )}
 
             {activeTab === 'agents' && (
