@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { isAuthorizedCronRequest } from '@/lib/cron-auth';
 import { cleanupExpiredAiRetention } from '@/lib/ai-retention';
 
@@ -14,10 +15,7 @@ async function handleCleanup(request: NextRequest) {
     return NextResponse.json(result);
   } catch (err: any) {
     console.error('[cron/cleanup-ai-retention] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Cleanup failed' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'cron:cleanup-ai-retention', action: 'handler_error', fallbackMessage: 'Cleanup failed', request });
   }
 }
 

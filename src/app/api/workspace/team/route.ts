@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import crypto from 'crypto';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -96,10 +97,7 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load workspace team' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:team', action: 'handler_error', fallbackMessage: 'Failed to load workspace team', request });
   }
 }
 
@@ -166,10 +164,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error || !invite) {
-      return NextResponse.json(
-        { success: false, error: error?.message || 'Failed to create invite' },
-        { status: 500 }
-      );
+      return safeApiError(error, { service: 'workspace:team', action: 'handler_error', fallbackMessage: 'Failed to create invite', request });
     }
 
     await recordAuditLog({
@@ -187,10 +182,7 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to create invite' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:team', action: 'handler_error', fallbackMessage: 'Failed to create invite', request });
   }
 }
 
@@ -246,7 +238,7 @@ export async function PATCH(request: NextRequest) {
         .update({ owner_id: targetUserId })
         .eq('id', workspace.id);
       if (wsErr) {
-        return NextResponse.json({ success: false, error: wsErr.message }, { status: 500 });
+        return safeApiError(wsErr, { service: 'workspace:team', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
 
       await Promise.all([
@@ -316,7 +308,7 @@ export async function PATCH(request: NextRequest) {
       .eq('user_id', targetUserId);
 
     if (updErr) {
-      return NextResponse.json({ success: false, error: updErr.message }, { status: 500 });
+      return safeApiError(updErr, { service: 'workspace:team', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     await recordAuditLog({
@@ -338,10 +330,7 @@ export async function PATCH(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update member role' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:team', action: 'handler_error', fallbackMessage: 'Failed to update member role', request });
   }
 }
 
@@ -406,7 +395,7 @@ export async function DELETE(request: NextRequest) {
         .eq('user_id', targetUserId);
 
       if (rmErr) {
-        return NextResponse.json({ success: false, error: rmErr.message }, { status: 500 });
+        return safeApiError(rmErr, { service: 'workspace:team', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
 
       // Unassign active threads held by revoked user so work does not stall orphaned
@@ -446,7 +435,7 @@ export async function DELETE(request: NextRequest) {
       .maybeSingle();
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'workspace:team', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
     if (!revoked) {
       return NextResponse.json({ success: false, error: 'Pending invite not found' }, { status: 404 });
@@ -467,9 +456,6 @@ export async function DELETE(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update team' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:team', action: 'handler_error', fallbackMessage: 'Failed to update team', request });
   }
 }

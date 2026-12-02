@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { checkSenderDomainHealth, classifyDomainMx } from '@/lib/deliverability';
@@ -57,10 +58,7 @@ export async function POST(
       .single();
 
     if (updateErr) {
-      return NextResponse.json(
-        { success: false, error: updateErr.message },
-        { status: 500 }
-      );
+      return safeApiError(updateErr, { service: 'email-accounts:[id]:health-check', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -71,9 +69,6 @@ export async function POST(
     });
   } catch (error: any) {
     console.error('POST /api/email-accounts/[id]/health-check error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to check domain health' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'email-accounts:[id]:health-check', action: 'handler_error', fallbackMessage: 'Failed to check domain health', request });
   }
 }

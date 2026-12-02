@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
       .limit(20);
 
     if (sessErr) {
-      return NextResponse.json({ success: false, error: sessErr.message }, { status: 500 });
+      return safeApiError(sessErr, { service: 'ai-agent:sessions', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const requestedValid = sessionId && (sessions || []).some((s: any) => s.id === sessionId);
@@ -68,10 +69,7 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load AI sessions' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:sessions', action: 'handler_error', fallbackMessage: 'Failed to load AI sessions', request });
   }
 }
 
@@ -98,17 +96,14 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error || !session) {
-      return NextResponse.json({ success: false, error: error?.message || 'Failed to create session' }, { status: 500 });
+      return safeApiError(error, { service: 'ai-agent:sessions', action: 'handler_error', fallbackMessage: 'Failed to create session', request });
     }
 
     return NextResponse.json({ success: true, session }, { status: 201 });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to create AI session' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:sessions', action: 'handler_error', fallbackMessage: 'Failed to create AI session', request });
   }
 }
 
@@ -151,9 +146,6 @@ export async function DELETE(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete session' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:sessions', action: 'handler_error', fallbackMessage: 'Failed to delete session', request });
   }
 }

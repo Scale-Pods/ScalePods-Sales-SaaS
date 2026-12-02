@@ -5,6 +5,7 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { BillingPlanSlug, getRazorpayClient } from '@/lib/billing/plans';
 import { syncWorkspaceQuotasRow } from '@/lib/billing/quotas';
 import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/billing/security';
+import { readBoundedJson } from '@/lib/security';
 import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -25,10 +26,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rateLimited = enforceBillingRateLimit('rzp_cancel_sub', workspace.id, request);
+    const rateLimited = await enforceBillingRateLimit('rzp_cancel_sub', workspace.id, request);
     if (rateLimited) return rateLimited;
 
-    const body = await request.json().catch(() => ({}));
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const mode: 'cycle_end' | 'immediate' | 'resume' =
       body.mode === 'immediate' || body.mode === 'resume' ? body.mode : 'cycle_end';
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { WORKSPACE_COOKIE_NAME } from '@/lib/workspace';
@@ -56,10 +57,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to inspect invite' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:team:accept', action: 'handler_error', fallbackMessage: 'Failed to inspect invite', request });
   }
 }
 
@@ -127,7 +125,7 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (claimErr) {
-      return NextResponse.json({ success: false, error: claimErr.message }, { status: 500 });
+      return safeApiError(claimErr, { service: 'workspace:team:accept', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
     if (!claimedInvite) {
       return NextResponse.json(
@@ -147,7 +145,7 @@ export async function POST(request: NextRequest) {
     );
 
     if (memberErr) {
-      return NextResponse.json({ success: false, error: memberErr.message }, { status: 500 });
+      return safeApiError(memberErr, { service: 'workspace:team:accept', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     await recordAuditLog({
@@ -170,15 +168,13 @@ export async function POST(request: NextRequest) {
     res.cookies.set(WORKSPACE_COOKIE_NAME, invite.workspace_id, {
       path: '/',
       sameSite: 'lax',
-      httpOnly: false,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
       maxAge: 30 * 24 * 60 * 60,
     });
 
     return res;
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to accept workspace invite' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:team:accept', action: 'handler_error', fallbackMessage: 'Failed to accept workspace invite', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import {
@@ -142,10 +143,7 @@ export async function PATCH(
 
     if (stepErr || !updatedStep) {
       console.error('Failed to update step:', stepErr);
-      return NextResponse.json(
-        { success: false, error: stepErr?.message || 'Failed to update step' },
-        { status: 500 }
-      );
+      return safeApiError(stepErr, { service: 'campaigns:[id]:steps:[stepId]', action: 'handler_error', fallbackMessage: 'Failed to update step', request });
     }
 
     // If Step 1 schedule changed, keep pending Step 1 leads' next_send_at synchronized
@@ -179,10 +177,7 @@ export async function PATCH(
     });
   } catch (err: any) {
     console.error('Error in PATCH /api/campaigns/[id]/steps/[stepId]:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update step' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:steps:[stepId]', action: 'handler_error', fallbackMessage: 'Failed to update step', request });
   }
 }
 
@@ -209,7 +204,7 @@ export async function DELETE(
       .eq('workspace_id', workspace.id);
 
     if (delErr) {
-      return NextResponse.json({ success: false, error: delErr.message }, { status: 500 });
+      return safeApiError(delErr, { service: 'campaigns:[id]:steps:[stepId]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     // 2. Fetch remaining steps ordered by current step_order
@@ -238,9 +233,6 @@ export async function DELETE(
     });
   } catch (err: any) {
     console.error('Error in DELETE /api/campaigns/[id]/steps/[stepId]:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete step' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:steps:[stepId]', action: 'handler_error', fallbackMessage: 'Failed to delete step', request });
   }
 }

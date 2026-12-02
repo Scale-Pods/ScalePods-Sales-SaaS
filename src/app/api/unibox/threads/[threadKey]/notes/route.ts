@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -26,15 +27,12 @@ export async function GET(
       .order('created_at', { ascending: true });
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'unibox:threads:[threadKey]:notes', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true, notes: notes || [] });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load internal notes' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'unibox:threads:[threadKey]:notes', action: 'handler_error', fallbackMessage: 'Failed to load internal notes', request });
   }
 }
 
@@ -71,17 +69,11 @@ export async function POST(
       .single();
 
     if (error || !created) {
-      return NextResponse.json(
-        { success: false, error: error?.message || 'Failed to save internal note' },
-        { status: 500 }
-      );
+      return safeApiError(error, { service: 'unibox:threads:[threadKey]:notes', action: 'handler_error', fallbackMessage: 'Failed to save internal note', request });
     }
 
     return NextResponse.json({ success: true, note: created }, { status: 201 });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to save internal note' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'unibox:threads:[threadKey]:notes', action: 'handler_error', fallbackMessage: 'Failed to save internal note', request });
   }
 }

@@ -4,6 +4,8 @@ import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/quotas';
 import { MAX_CUSTOM_VARIABLES } from '@/lib/lead-importer';
 import { queryInChunks, writeInChunks } from '@/lib/chunked-supabase';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
+import { BULK_IMPORT_MAX_JSON_BYTES, readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -187,7 +189,7 @@ export async function GET(request: NextRequest) {
 
       const [leadsRes, sRes, qRes] = await Promise.all([query, safeWsPromise, quotaPromise]);
       if (leadsRes.error) {
-        return NextResponse.json({ success: false, error: leadsRes.error.message }, { status: 500 });
+        return safeApiError(leadsRes.error, { service: 'leads', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
       safeWsRes = sRes;
       quota = qRes;
@@ -284,10 +286,7 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch master leads' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'leads', action: 'handler_error', fallbackMessage: 'Failed to fetch master leads', request });
   }
 }
 
@@ -299,7 +298,20 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const body = await request.json();
+    const rateLimited = await enforcePersistentRateLimit({
+      namespace: 'leads_bulk_import',
+      limit: 10,
+      windowMs: 60_000,
+      userId: workspace.id,
+      request,
+    });
+    if (rateLimited) return rateLimited;
+
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, {
+      maxBytes: BULK_IMPORT_MAX_JSON_BYTES,
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const rawLeads = Array.isArray(body.leads) ? body.leads : null;
     if (!rawLeads) {
       return NextResponse.json(
@@ -471,9 +483,6 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to import leads' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'leads', action: 'handler_error', fallbackMessage: 'Failed to import leads', request });
   }
 }

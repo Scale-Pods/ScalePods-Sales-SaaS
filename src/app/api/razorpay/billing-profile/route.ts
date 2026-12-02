@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
-import { isWorkspaceOwner } from '@/lib/billing/security';
+import { isWorkspaceOwner, enforceBillingRateLimit } from '@/lib/billing/security';
 import { isValidGstin } from '@/lib/billing/invoices';
+import { readBoundedJson, safeApiError } from '@/lib/security';
 import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -72,7 +73,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json().catch(() => ({}));
+    const rateLimited = await enforceBillingRateLimit('rzp_billing_profile', workspace.id, request);
+    if (rateLimited) return rateLimited;
+
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const legalName = String(body.legal_name || '').trim().slice(0, 140);
     const rawGstin = String(body.gstin || '').trim().toUpperCase();
     const billingAddress = String(body.billing_address || '').trim().slice(0, 300);

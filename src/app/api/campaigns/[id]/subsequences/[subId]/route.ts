@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -51,17 +52,14 @@ export async function PATCH(
 
     if (error || !updated) {
       return NextResponse.json(
-        { success: false, error: error?.message || 'Subsequence not found' },
+        { success: false, error: 'Subsequence not found' },
         { status: 404 }
       );
     }
 
     return NextResponse.json({ success: true, subsequence: updated });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update subsequence' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:subsequences:[subId]', action: 'handler_error', fallbackMessage: 'Failed to update subsequence', request });
   }
 }
 
@@ -86,14 +84,11 @@ export async function DELETE(
       .eq('workspace_id', workspace.id);
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'campaigns:[id]:subsequences:[subId]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete subsequence' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:subsequences:[subId]', action: 'handler_error', fallbackMessage: 'Failed to delete subsequence', request });
   }
 }

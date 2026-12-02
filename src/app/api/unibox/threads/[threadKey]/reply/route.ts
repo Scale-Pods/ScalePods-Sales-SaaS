@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { sendUniboxReply, ThreadConflictError } from '@/lib/supabase-unibox';
@@ -69,9 +70,6 @@ export async function POST(
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('POST /api/unibox/threads/[threadKey]/reply error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to dispatch reply' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'unibox:threads:[threadKey]:reply', action: 'handler_error', fallbackMessage: 'Failed to dispatch reply', request });
   }
 }

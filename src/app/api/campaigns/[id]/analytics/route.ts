@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -215,9 +216,6 @@ export async function GET(
     });
   } catch (err: any) {
     console.error('GET /api/campaigns/[id]/analytics error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch campaign analytics' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:analytics', action: 'handler_error', fallbackMessage: 'Failed to fetch campaign analytics', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -123,7 +124,7 @@ export async function PATCH(
         .eq('workspace_id', workspace.id);
 
       if (clUpdErr) {
-        return NextResponse.json({ success: false, error: clUpdErr.message }, { status: 500 });
+        return safeApiError(clUpdErr, { service: 'campaigns:[id]:leads:[leadId]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
     }
 
@@ -163,10 +164,7 @@ export async function PATCH(
     });
   } catch (err: any) {
     console.error('PATCH /api/campaigns/[id]/leads/[leadId] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update lead' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:leads:[leadId]', action: 'handler_error', fallbackMessage: 'Failed to update lead', request });
   }
 }
 
@@ -184,23 +182,24 @@ export async function DELETE(
 
     const workspace = await getActiveWorkspace(supabase, user);
 
-    const { error: delErr } = await supabase
+    const { data: deletedRows, error: delErr } = await supabase
       .from('campaign_leads')
       .delete()
       .eq('id', params.leadId)
       .eq('campaign_id', params.id)
-      .eq('workspace_id', workspace.id);
+      .eq('workspace_id', workspace.id)
+      .select('id');
 
     if (delErr) {
-      return NextResponse.json({ success: false, error: delErr.message }, { status: 500 });
+      return safeApiError(delErr, { service: 'campaigns:[id]:leads:[leadId]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Campaign lead not found' }, { status: 404 });
     }
 
     return NextResponse.json({ success: true, message: 'Lead removed from campaign' });
   } catch (err: any) {
     console.error('DELETE /api/campaigns/[id]/leads/[leadId] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete lead' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:leads:[leadId]', action: 'handler_error', fallbackMessage: 'Failed to delete lead', request });
   }
 }

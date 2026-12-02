@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -42,14 +43,11 @@ export async function POST(
     );
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'lead-lists:[id]:members', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true, added: leadIds.length });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to add leads to list' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'lead-lists:[id]:members', action: 'handler_error', fallbackMessage: 'Failed to add leads to list', request });
   }
 }

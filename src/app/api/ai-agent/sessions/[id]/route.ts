@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
@@ -63,9 +64,6 @@ export async function GET(
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load AI session' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:sessions:[id]', action: 'handler_error', fallbackMessage: 'Failed to load AI session', request });
   }
 }

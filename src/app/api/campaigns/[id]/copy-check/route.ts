@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { auditCampaignStepCopy } from '@/lib/decision-engine';
@@ -41,7 +42,7 @@ export async function POST(
       .order('step_order', { ascending: true });
 
     if (stepErr) {
-      return NextResponse.json({ success: false, error: stepErr.message }, { status: 500 });
+      return safeApiError(stepErr, { service: 'campaigns:[id]:copy-check', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const audit = await auditCampaignStepCopy({
@@ -70,9 +71,6 @@ export async function POST(
     });
   } catch (err: any) {
     console.error('POST /api/campaigns/[id]/copy-check error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Copy readiness check failed' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:copy-check', action: 'handler_error', fallbackMessage: 'Copy readiness check failed', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { getWorkspaceUsageSummary } from '@/lib/quotas';
@@ -17,9 +18,6 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ success: true, usage: summary });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch workspace usage' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:usage', action: 'handler_error', fallbackMessage: 'Failed to fetch workspace usage', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
@@ -57,10 +58,7 @@ export async function PATCH(
       .single();
 
     if (updErr || !task) {
-      return NextResponse.json(
-        { success: false, error: updErr?.message || 'Failed to update task' },
-        { status: 500 }
-      );
+      return safeApiError(updErr, { service: 'crm:tasks:[taskId]', action: 'handler_error', fallbackMessage: 'Failed to update task', request });
     }
 
     if (typeof body.completed === 'boolean' && body.completed !== existing.completed) {
@@ -79,10 +77,7 @@ export async function PATCH(
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update task' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'crm:tasks:[taskId]', action: 'handler_error', fallbackMessage: 'Failed to update task', request });
   }
 }
 
@@ -103,23 +98,24 @@ export async function DELETE(
 
     const admin = createAdminClient();
 
-    const { error } = await admin
+    const { data: deletedRows, error } = await admin
       .from('crm_tasks')
       .delete()
       .eq('id', params.taskId)
-      .eq('workspace_id', workspace.id);
+      .eq('workspace_id', workspace.id)
+      .select('id');
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'crm:tasks:[taskId]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Task not found' }, { status: 404 });
     }
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete task' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'crm:tasks:[taskId]', action: 'handler_error', fallbackMessage: 'Failed to delete task', request });
   }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { detectTrackingBotHit } from '@/lib/tracking-guard';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,14 @@ export async function GET(
   const token = params.token;
 
   try {
+    const rateLimited = await enforcePersistentRateLimit({
+      namespace: 'public_open_track',
+      limit: 180,
+      windowMs: 60_000,
+      request,
+    });
+    if (rateLimited) return rateLimited;
+
     if (token) {
       const admin = createAdminClient();
 

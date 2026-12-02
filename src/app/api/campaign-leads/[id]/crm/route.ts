@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { dispatchWebhookEvent } from '@/lib/supabase-webhooks';
@@ -66,7 +67,7 @@ export async function PATCH(
 
     if (updErr || !updated) {
       return NextResponse.json(
-        { success: false, error: updErr?.message || 'Campaign lead not found' },
+        { success: false, error: 'Campaign lead not found' },
         { status: 404 }
       );
     }
@@ -115,9 +116,6 @@ export async function PATCH(
     });
   } catch (err: any) {
     console.error('PATCH /api/campaign-leads/[id]/crm error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update CRM status' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaign-leads:[id]:crm', action: 'handler_error', fallbackMessage: 'Failed to update CRM status', request });
   }
 }

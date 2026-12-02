@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -106,9 +107,6 @@ export async function GET(
     });
   } catch (err: any) {
     console.error('GET /api/email-accounts/[id]/activity error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed loading account activity' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'email-accounts:[id]:activity', action: 'handler_error', fallbackMessage: 'Failed loading account activity', request });
   }
 }

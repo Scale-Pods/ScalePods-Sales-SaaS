@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
@@ -98,7 +99,7 @@ export async function GET(
 
     if (msgErr) {
       console.error('Error fetching thread messages:', msgErr);
-      return NextResponse.json({ success: false, error: msgErr.message }, { status: 500 });
+      return safeApiError(msgErr, { service: 'unibox:threads:[threadKey]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     if (!messages || messages.length === 0) {
@@ -176,10 +177,7 @@ export async function GET(
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('GET /api/unibox/threads/[threadKey] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch thread detail' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'unibox:threads:[threadKey]', action: 'handler_error', fallbackMessage: 'Failed to fetch thread detail', request });
   }
 }
 
@@ -209,7 +207,7 @@ export async function PATCH(
         .eq('direction', 'inbound');
 
       if (readErr) {
-        return NextResponse.json({ success: false, error: readErr.message }, { status: 500 });
+        return safeApiError(readErr, { service: 'unibox:threads:[threadKey]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
       return NextResponse.json({ success: true, threadKey, is_read: body.is_read });
     }
@@ -289,10 +287,7 @@ export async function PATCH(
           .single();
 
         if (updErr || !updatedCl) {
-          return NextResponse.json(
-            { success: false, error: updErr?.message || 'Failed to update campaign lead CRM' },
-            { status: 500 }
-          );
+          return safeApiError(updErr, { service: 'unibox:threads:[threadKey]', action: 'handler_error', fallbackMessage: 'Failed to update campaign lead CRM', request });
         }
 
         const resolvedEmail = (updatedCl.leads?.email || prospectEmail || '').toLowerCase();
@@ -383,7 +378,7 @@ export async function PATCH(
         .single();
 
       if (stateErr) {
-        return NextResponse.json({ success: false, error: stateErr.message }, { status: 500 });
+        return safeApiError(stateErr, { service: 'unibox:threads:[threadKey]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
 
       if (crmStatus === 'unsubscribe' && prospectEmail) {
@@ -433,9 +428,6 @@ export async function PATCH(
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update thread' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'unibox:threads:[threadKey]', action: 'handler_error', fallbackMessage: 'Failed to update thread', request });
   }
 }

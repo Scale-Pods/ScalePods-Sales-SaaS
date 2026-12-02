@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import {
   getActiveWorkspace,
@@ -62,9 +63,6 @@ export async function POST(
     const wsErr = handleWorkspaceError(error);
     if (wsErr) return wsErr;
     console.error('POST /api/webhooks/[id]/test error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to test webhook' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'webhooks:[id]:test', action: 'handler_error', fallbackMessage: 'Failed to test webhook', request });
   }
 }

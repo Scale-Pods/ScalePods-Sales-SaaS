@@ -3,6 +3,7 @@ import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { requirePlanFeature } from '@/lib/billing/quotas';
+import { readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     if (dealsRes.error) {
-      return NextResponse.json({ success: false, error: dealsRes.error.message }, { status: 500 });
+      return safeApiError(dealsRes.error, { service: 'crm:deals', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const openTasks = (allTasksRes.data || []).filter((t: any) => !t.completed);
@@ -171,10 +172,7 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load CRM deals' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'crm:deals', action: 'handler_error', fallbackMessage: 'Failed to load CRM deals', request });
   }
 }
 
@@ -190,7 +188,9 @@ export async function POST(request: NextRequest) {
     if (featureGate) return featureGate;
 
     const admin = createAdminClient();
-    const body = await request.json().catch(() => ({}));
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     // Mode A: Auto-import qualified campaign leads (interested, meeting_booked, meeting_completed, won)
     if (body.action === 'import_qualified_leads') {
@@ -210,7 +210,7 @@ export async function POST(request: NextRequest) {
       ]);
 
       if (clErr) {
-        return NextResponse.json({ success: false, error: clErr.message }, { status: 500 });
+        return safeApiError(clErr, { service: 'crm:deals', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
 
       const existingClIds = new Set((existingDeals || []).map((d: any) => d.campaign_lead_id).filter(Boolean));
@@ -278,7 +278,7 @@ export async function POST(request: NextRequest) {
         .select('id, title, stage');
 
       if (insErr) {
-        return NextResponse.json({ success: false, error: insErr.message }, { status: 500 });
+        return safeApiError(insErr, { service: 'crm:deals', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
 
       if (inserted && inserted.length > 0) {
@@ -418,9 +418,6 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to create CRM deal' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'crm:deals', action: 'handler_error', fallbackMessage: 'Failed to create CRM deal', request });
   }
 }

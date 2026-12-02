@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
+import {readBoundedJson, safeApiError } from '@/lib/security';
 import {
   DEFAULT_BUSINESS_DAYS,
   DEFAULT_MAX_DELAY_JITTER_SECONDS,
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
 
     if (campErr) {
       console.error('Failed to query campaigns:', campErr);
-      return NextResponse.json({ success: false, error: campErr.message }, { status: 500 });
+      return safeApiError(campErr, { service: 'campaigns', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     if (!campaigns || campaigns.length === 0) {
@@ -171,10 +172,7 @@ export async function GET(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('Error in GET /api/campaigns:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to list campaigns' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns', action: 'handler_error', fallbackMessage: 'Failed to list campaigns', request });
   }
 }
 
@@ -187,7 +185,9 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const body = await request.json();
+    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     const {
       name,
@@ -267,7 +267,7 @@ export async function POST(request: NextRequest) {
 
     if (campErr || !campaign) {
       console.error('Failed to create campaign in Supabase:', campErr);
-      return NextResponse.json({ success: false, error: campErr?.message || 'Failed to create campaign' }, { status: 500 });
+      return safeApiError(campErr, { service: 'campaigns', action: 'handler_error', fallbackMessage: 'Failed to create campaign', request });
     }
 
     // 2. Auto-create default Step 1 with Variant A
@@ -324,9 +324,6 @@ export async function POST(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('Error in POST /api/campaigns:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to create campaign' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns', action: 'handler_error', fallbackMessage: 'Failed to create campaign', request });
   }
 }

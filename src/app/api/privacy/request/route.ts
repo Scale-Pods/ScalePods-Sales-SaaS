@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import crypto from 'crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { extractRequestNetworkInfo } from '@/lib/audit-log';
@@ -108,9 +109,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (err: any) {
     console.error('[privacy/request] Error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to process privacy request' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'privacy:request', action: 'handler_error', fallbackMessage: 'Failed to process privacy request', request });
   }
 }

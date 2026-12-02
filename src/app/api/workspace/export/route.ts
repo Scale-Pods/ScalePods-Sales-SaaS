@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import {
   getActiveWorkspace,
@@ -95,9 +96,6 @@ export async function GET(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('[workspace/export] Error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to export workspace data' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:export', action: 'handler_error', fallbackMessage: 'Failed to export workspace data', request });
   }
 }

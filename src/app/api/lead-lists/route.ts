@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false });
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'lead-lists', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const formatted = (lists || []).map((l: any) => ({
@@ -31,10 +32,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ success: true, lists: formatted });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load lead lists' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'lead-lists', action: 'handler_error', fallbackMessage: 'Failed to load lead lists', request });
   }
 }
 
@@ -59,15 +57,12 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error || !created) {
-      return NextResponse.json({ success: false, error: error?.message || 'Failed to create list' }, { status: 500 });
+      return safeApiError(error, { service: 'lead-lists', action: 'handler_error', fallbackMessage: 'Failed to create list', request });
     }
 
     return NextResponse.json({ success: true, list: created }, { status: 201 });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to create lead list' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'lead-lists', action: 'handler_error', fallbackMessage: 'Failed to create lead list', request });
   }
 }
 
@@ -91,14 +86,11 @@ export async function DELETE(request: NextRequest) {
       .eq('workspace_id', workspace.id);
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'lead-lists', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete lead list' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'lead-lists', action: 'handler_error', fallbackMessage: 'Failed to delete lead list', request });
   }
 }

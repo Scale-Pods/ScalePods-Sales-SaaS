@@ -11,6 +11,8 @@ import {
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mapWithConcurrency, scoreLeadProfile } from '@/lib/decision-engine';
 import { queryInChunks, writeInChunks } from '@/lib/chunked-supabase';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
+import {BULK_IMPORT_MAX_JSON_BYTES, readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -287,10 +289,7 @@ export async function GET(
 
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to get leads' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:leads', action: 'handler_error', fallbackMessage: 'Failed to get leads', request });
   }
 }
 
@@ -300,24 +299,36 @@ export async function POST(
 ) {
   const params = await context.params;
   try {
-    const body = await request.json();
-    let leadsToInsert: any[] = [];
-
-    if (Array.isArray(body.leads)) {
-      leadsToInsert = body.leads;
-    } else if (typeof body.csvText === 'string') {
-      leadsToInsert = parseCsvLeads(body.csvText);
-    } else {
-      return NextResponse.json(
-        { success: false, error: 'Expected "leads" array or "csvText" string in payload' },
-        { status: 400 }
-      );
-    }
-
     const { supabase, user } = await getSessionUser(request);
 
       if (user) {
         const workspace = await getActiveWorkspace(supabase, user);
+        const rateLimited = await enforcePersistentRateLimit({
+          namespace: 'campaign_leads_import',
+          limit: 10,
+          windowMs: 60_000,
+          userId: workspace.id,
+          request,
+        });
+        if (rateLimited) return rateLimited;
+
+        const parsedBody = await readBoundedJson<Record<string, any>>(request, {
+          maxBytes: BULK_IMPORT_MAX_JSON_BYTES,
+        });
+        if (!parsedBody.ok) return parsedBody.response;
+        const body = parsedBody.data;
+        let leadsToInsert: any[] = [];
+
+        if (Array.isArray(body.leads)) {
+          leadsToInsert = body.leads;
+        } else if (typeof body.csvText === 'string') {
+          leadsToInsert = parseCsvLeads(body.csvText);
+        } else {
+          return NextResponse.json(
+            { success: false, error: 'Expected "leads" array or "csvText" string in payload' },
+            { status: 400 }
+          );
+        }
 
         const { data: campaign } = await supabase
           .from('campaigns')
@@ -640,10 +651,12 @@ export async function POST(
 
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   } catch (err: any) {
-    const status = err?.statusCode || 500;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to import leads' },
-      { status }
-    );
+    return safeApiError(err, {
+      service: 'campaigns:leads',
+      action: 'import_leads',
+      fallbackMessage: 'Failed to import leads.',
+      status: err?.statusCode || 500,
+      request,
+    });
   }
 }

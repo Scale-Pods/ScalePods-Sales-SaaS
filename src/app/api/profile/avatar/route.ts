@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -85,10 +86,7 @@ export async function POST(request: NextRequest) {
       });
 
     if (uploadErr) {
-      return NextResponse.json(
-        { success: false, error: uploadErr.message || 'Avatar upload failed' },
-        { status: 500 }
-      );
+      return safeApiError(uploadErr, { service: 'profile:avatar', action: 'handler_error', fallbackMessage: 'Avatar upload failed', request });
     }
 
     const { data: pubData } = admin.storage.from('avatars').getPublicUrl(objectPath);
@@ -108,19 +106,13 @@ export async function POST(request: NextRequest) {
     });
 
     if (metaErr) {
-      return NextResponse.json(
-        { success: false, error: metaErr.message || 'Failed saving avatar URL' },
-        { status: 500 }
-      );
+      return safeApiError(metaErr, { service: 'profile:avatar', action: 'handler_error', fallbackMessage: 'Failed saving avatar URL', request });
     }
 
     return NextResponse.json({ success: true, avatar_url: avatarUrl });
   } catch (err: any) {
     console.error('POST /api/profile/avatar error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed uploading profile picture' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'profile:avatar', action: 'handler_error', fallbackMessage: 'Failed uploading profile picture', request });
   }
 }
 
@@ -146,18 +138,12 @@ export async function DELETE(request: NextRequest) {
     });
 
     if (metaErr) {
-      return NextResponse.json(
-        { success: false, error: metaErr.message || 'Failed removing profile picture' },
-        { status: 500 }
-      );
+      return safeApiError(metaErr, { service: 'profile:avatar', action: 'handler_error', fallbackMessage: 'Failed removing profile picture', request });
     }
 
     return NextResponse.json({ success: true, avatar_url: null });
   } catch (err: any) {
     console.error('DELETE /api/profile/avatar error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed removing profile picture' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'profile:avatar', action: 'handler_error', fallbackMessage: 'Failed removing profile picture', request });
   }
 }

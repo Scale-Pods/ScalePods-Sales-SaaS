@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import zlib from 'node:zlib';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
@@ -165,7 +166,7 @@ export async function POST(
       .single();
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'agents:[id]:knowledge', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json(
@@ -185,10 +186,7 @@ export async function POST(
     );
   } catch (err: any) {
     console.error('POST /api/agents/[id]/knowledge error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed uploading knowledge' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents:[id]:knowledge', action: 'handler_error', fallbackMessage: 'Failed uploading knowledge', request });
   }
 }
 
@@ -217,15 +215,12 @@ export async function DELETE(
       .eq('workspace_id', workspace.id);
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'agents:[id]:knowledge', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
     console.error('DELETE /api/agents/[id]/knowledge error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed deleting knowledge file' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents:[id]:knowledge', action: 'handler_error', fallbackMessage: 'Failed deleting knowledge file', request });
   }
 }

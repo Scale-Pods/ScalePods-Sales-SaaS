@@ -3,6 +3,8 @@ import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { generateReplyDraft } from '@/lib/supabase-ai-copilot';
 import { requirePlanFeature } from '@/lib/billing/quotas';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
+import { readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +36,13 @@ export async function GET(
       .maybeSingle();
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, {
+        service: 'unibox-ai-draft',
+        action: 'fetch_draft',
+        fallbackMessage: 'Failed to fetch AI draft.',
+        request,
+        workspaceId: workspace.id,
+      });
     }
 
     return NextResponse.json({
@@ -42,11 +50,12 @@ export async function GET(
       draft: draft || null,
     });
   } catch (error: any) {
-    console.error('GET /api/unibox/threads/[threadKey]/ai-draft error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to fetch AI draft' },
-      { status: 500 }
-    );
+    return safeApiError(error, {
+      service: 'unibox-ai-draft',
+      action: 'get_draft',
+      fallbackMessage: 'Failed to fetch AI draft.',
+      request,
+    });
   }
 }
 
@@ -62,11 +71,22 @@ export async function POST(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const rateLimited = await enforcePersistentRateLimit({
+      namespace: 'unibox_ai_draft',
+      limit: 20,
+      windowMs: 60_000,
+      userId: workspace.id,
+      request,
+    });
+    if (rateLimited) return rateLimited;
+
     const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
     if (featureGate) return featureGate;
 
     const threadKey = decodeURIComponent(params.threadKey);
-    const body = await request.json().catch(() => ({}));
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     const tone = body.tone || 'concise';
     const customInstruction = body.customInstruction;
@@ -83,10 +103,11 @@ export async function POST(
       draft,
     });
   } catch (error: any) {
-    console.error('POST /api/unibox/threads/[threadKey]/ai-draft error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to generate AI draft' },
-      { status: 500 }
-    );
+    return safeApiError(error, {
+      service: 'unibox-ai-draft',
+      action: 'generate_draft',
+      fallbackMessage: 'Failed to generate AI draft.',
+      request,
+    });
   }
 }

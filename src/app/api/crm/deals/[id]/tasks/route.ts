@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
@@ -55,10 +56,7 @@ export async function POST(
       .single();
 
     if (insErr || !task) {
-      return NextResponse.json(
-        { success: false, error: insErr?.message || 'Failed to create task' },
-        { status: 500 }
-      );
+      return safeApiError(insErr, { service: 'crm:deals:[id]:tasks', action: 'handler_error', fallbackMessage: 'Failed to create task', request });
     }
 
     await admin.from('crm_activities').insert({
@@ -73,9 +71,6 @@ export async function POST(
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to create task' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'crm:deals:[id]:tasks', action: 'handler_error', fallbackMessage: 'Failed to create task', request });
   }
 }

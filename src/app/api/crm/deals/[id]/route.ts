@@ -3,6 +3,7 @@ import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { requirePlanFeature } from '@/lib/billing/quotas';
+import { readBoundedJson, safeApiError } from '@/lib/security';
 import { CRM_DEAL_STAGES, CrmDealStage } from '../route';
 
 export const dynamic = 'force-dynamic';
@@ -107,10 +108,7 @@ export async function GET(
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load deal details' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'crm:deals:[id]', action: 'handler_error', fallbackMessage: 'Failed to load deal details', request });
   }
 }
 
@@ -130,7 +128,9 @@ export async function PATCH(
     if (featureGate) return featureGate;
 
     const admin = createAdminClient();
-    const body = await request.json().catch(() => ({}));
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     const { data: existing, error: findErr } = await admin
       .from('crm_deals')
@@ -222,10 +222,7 @@ export async function PATCH(
       .single();
 
     if (updErr || !updated) {
-      return NextResponse.json(
-        { success: false, error: updErr?.message || 'Failed to update deal' },
-        { status: 500 }
-      );
+      return safeApiError(updErr, { service: 'crm:deals:[id]', action: 'handler_error', fallbackMessage: 'Failed to update deal', request });
     }
 
     if (activitiesToInsert.length > 0) {
@@ -254,10 +251,7 @@ export async function PATCH(
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update deal' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'crm:deals:[id]', action: 'handler_error', fallbackMessage: 'Failed to update deal', request });
   }
 }
 
@@ -278,23 +272,24 @@ export async function DELETE(
 
     const admin = createAdminClient();
 
-    const { error } = await admin
+    const { data: deletedRows, error } = await admin
       .from('crm_deals')
       .delete()
       .eq('id', params.id)
-      .eq('workspace_id', workspace.id);
+      .eq('workspace_id', workspace.id)
+      .select('id');
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'crm:deals:[id]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Deal not found' }, { status: 404 });
     }
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete deal' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'crm:deals:[id]', action: 'handler_error', fallbackMessage: 'Failed to delete deal', request });
   }
 }

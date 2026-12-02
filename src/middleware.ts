@@ -2,11 +2,14 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse {
-  res.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+  res.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   res.headers.set('X-Frame-Options', 'DENY');
   res.headers.set('X-Content-Type-Options', 'nosniff');
   res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.headers.set(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com")'
+  );
   res.headers.set(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data: https:; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.openai.com https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
@@ -58,6 +61,36 @@ export async function middleware(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
+  // Enforce strict pre-parse body size caps on API mutating requests (returns 413 Payload Too Large)
+  if (pathname.startsWith('/api/') && ['POST', 'PUT', 'PATCH'].includes(request.method)) {
+    const contentLengthHeader = request.headers.get('content-length');
+    if (contentLengthHeader) {
+      const contentLength = Number(contentLengthHeader);
+      const isBulkOrUploadRoute =
+        pathname === '/api/leads' ||
+        pathname === '/api/leads/parse-file' ||
+        pathname === '/api/leads/import-sheet' ||
+        pathname.endsWith('/leads') ||
+        pathname === '/api/ai-agent/upload' ||
+        pathname === '/api/profile/avatar' ||
+        pathname.endsWith('/knowledge');
+      const maxAllowedBytes = isBulkOrUploadRoute ? 4 * 1024 * 1024 : 256 * 1024;
+      if (Number.isFinite(contentLength) && contentLength > maxAllowedBytes) {
+        return applySecurityHeaders(
+          NextResponse.json(
+            {
+              success: false,
+              code: 'PAYLOAD_TOO_LARGE',
+              error: `Request body exceeds maximum allowed size (${Math.round(maxAllowedBytes / 1024)} KB).`,
+            },
+            { status: 413 }
+          ),
+          pathname
+        );
+      }
+    }
+  }
+
   // Allow public routes (cron & dispatch/sync enforce their own CRON_SECRET Bearer check)
   const isPublicRoute =
     pathname === '/login' ||
@@ -91,7 +124,7 @@ export async function middleware(request: NextRequest) {
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
-    return supabaseResponse;
+    return applySecurityHeaders(supabaseResponse, pathname);
   }
 
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
@@ -105,7 +138,11 @@ export async function middleware(request: NextRequest) {
           request: { headers: forwardedHeaders },
         });
         cookiesToSet.forEach(({ name, value, options }) =>
-          supabaseResponse.cookies.set(name, value, options)
+          supabaseResponse.cookies.set(name, value, {
+            ...options,
+            sameSite: (options?.sameSite as 'lax' | 'strict' | 'none') || 'lax',
+            secure: process.env.NODE_ENV === 'production' ? true : options?.secure,
+          })
         );
       },
     },

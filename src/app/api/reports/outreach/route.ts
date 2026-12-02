@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -312,9 +313,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (err: any) {
     console.error('GET /api/reports/outreach error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load outreach reports' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'reports:outreach', action: 'handler_error', fallbackMessage: 'Failed to load outreach reports', request });
   }
 }

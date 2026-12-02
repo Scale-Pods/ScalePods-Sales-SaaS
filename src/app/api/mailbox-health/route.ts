@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { buildInternalAccountRecord } from '@/lib/supabase-dispatch';
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
 
     const { data: accounts, error } = await query;
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'mailbox-health', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const profiles = await Promise.all(
@@ -94,9 +95,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, profiles });
   } catch (err: any) {
     console.error('Failed to get mailbox health:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to inspect mailbox health' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'mailbox-health', action: 'handler_error', fallbackMessage: 'Failed to inspect mailbox health', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getWorkerHeartbeats } from '@/lib/worker-heartbeats';
 import { isAuthorizedCronRequest } from '@/lib/cron-auth';
@@ -26,9 +27,6 @@ export async function GET(request: NextRequest) {
       checked_at: new Date().toISOString(),
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to check worker health' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'health:workers', action: 'handler_error', fallbackMessage: 'Failed to check worker health', request });
   }
 }

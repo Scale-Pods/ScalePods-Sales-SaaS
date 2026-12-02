@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { requirePlanFeature } from '@/lib/billing/quotas';
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
     const { data: deliveries, error } = await query;
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'webhooks:deliveries', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -43,9 +44,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error: any) {
     console.error('GET /api/webhooks/deliveries error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to fetch deliveries' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'webhooks:deliveries', action: 'handler_error', fallbackMessage: 'Failed to fetch deliveries', request });
   }
 }

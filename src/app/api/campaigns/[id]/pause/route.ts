@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { recordAuditLog } from '@/lib/audit-log';
@@ -27,7 +28,7 @@ export async function POST(
 
     if (updErr || !updated) {
       return NextResponse.json(
-        { success: false, error: updErr?.message || 'Campaign not found' },
+        { success: false, error: 'Campaign not found' },
         { status: 404 }
       );
     }
@@ -49,9 +50,6 @@ export async function POST(
       message: 'Campaign paused successfully',
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to pause campaign' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:pause', action: 'handler_error', fallbackMessage: 'Failed to pause campaign', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, getWorkspaceRole, handleWorkspaceError } from '@/lib/workspace';
@@ -54,7 +55,7 @@ export async function DELETE(request: NextRequest) {
     const { error: delErr } = await admin.from('workspaces').delete().eq('id', workspace.id);
 
     if (delErr) {
-      return NextResponse.json({ success: false, error: delErr.message }, { status: 500 });
+      return safeApiError(delErr, { service: 'workspace:delete', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     await supabase.auth.signOut({ scope: 'global' });
@@ -67,9 +68,6 @@ export async function DELETE(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('[workspace/delete] Error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete workspace' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:delete', action: 'handler_error', fallbackMessage: 'Failed to delete workspace', request });
   }
 }

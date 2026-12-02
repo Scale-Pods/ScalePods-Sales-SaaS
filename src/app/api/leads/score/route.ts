@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -42,7 +43,7 @@ export async function POST(request: NextRequest) {
 
     const { data: targetLeads, error: qErr } = await query;
     if (qErr) {
-      return NextResponse.json({ success: false, error: qErr.message }, { status: 500 });
+      return safeApiError(qErr, { service: 'leads:score', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     if (!targetLeads || targetLeads.length === 0) {
@@ -91,9 +92,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (err: any) {
     console.error('POST /api/leads/score error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Lead scoring failed' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'leads:score', action: 'handler_error', fallbackMessage: 'Lead scoring failed', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { verifyEmailAddress } from '@/lib/deliverability';
@@ -42,7 +43,7 @@ export async function POST(
       .limit(100);
 
     if (clErr) {
-      return NextResponse.json({ success: false, error: clErr.message }, { status: 500 });
+      return safeApiError(clErr, { service: 'campaigns:[id]:verify-leads', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     // Collect unique unverified leads
@@ -110,9 +111,6 @@ export async function POST(
     });
   } catch (error: any) {
     console.error('POST /api/campaigns/[id]/verify-leads error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to batch verify leads' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'campaigns:[id]:verify-leads', action: 'handler_error', fallbackMessage: 'Failed to batch verify leads', request });
   }
 }

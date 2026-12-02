@@ -10,6 +10,7 @@ import {
 import { getWorkspaceUsageSummary } from '@/lib/quotas';
 import { getWorkspaceNotificationSettings } from '@/lib/reply-notifications';
 import { recordAuditLog } from '@/lib/audit-log';
+import {readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,10 +71,7 @@ export async function GET(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('GET /api/profile error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed loading profile' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'profile', action: 'handler_error', fallbackMessage: 'Failed loading profile', request });
   }
 }
 
@@ -86,7 +84,9 @@ export async function PATCH(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const admin = createAdminClient();
-    const body = await request.json();
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     // 1. Update personal profile if supplied
     if (body.full_name !== undefined || body.default_timezone !== undefined) {
@@ -109,7 +109,7 @@ export async function PATCH(request: NextRequest) {
         { onConflict: 'user_id' }
       );
       if (profErr) {
-        return NextResponse.json({ success: false, error: profErr.message }, { status: 500 });
+        return safeApiError(profErr, { service: 'profile', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
 
       if (body.full_name !== undefined) {
@@ -162,7 +162,7 @@ export async function PATCH(request: NextRequest) {
         .update(wsUpdate)
         .eq('id', workspace.id);
       if (wsErr) {
-        return NextResponse.json({ success: false, error: wsErr.message }, { status: 500 });
+        return safeApiError(wsErr, { service: 'profile', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
     }
 
@@ -188,7 +188,7 @@ export async function PATCH(request: NextRequest) {
         { onConflict: 'workspace_id' }
       );
       if (notifErr) {
-        return NextResponse.json({ success: false, error: notifErr.message }, { status: 500 });
+        return safeApiError(notifErr, { service: 'profile', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
     }
 
@@ -216,9 +216,6 @@ export async function PATCH(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('PATCH /api/profile error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed saving profile preferences' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'profile', action: 'handler_error', fallbackMessage: 'Failed saving profile preferences', request });
   }
 }

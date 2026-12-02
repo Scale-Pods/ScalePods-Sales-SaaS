@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { logger } from '@/lib/logger';
 
 interface RateLimitBucket {
   timestamps: number[];
@@ -93,9 +95,14 @@ export function enforceRateLimit(opts: RateLimitOptions): NextResponse | null {
   const res = checkRateLimit(opts);
   if (res.allowed) return null;
 
+  return formatRateLimitResponse(res);
+}
+
+function formatRateLimitResponse(res: RateLimitResult): NextResponse {
   return NextResponse.json(
     {
       success: false,
+      code: 'RATE_LIMITED',
       error: `Rate limit exceeded. Please retry in ${res.retryAfterSeconds}s.`,
       retry_after_seconds: res.retryAfterSeconds,
     },
@@ -104,8 +111,69 @@ export function enforceRateLimit(opts: RateLimitOptions): NextResponse | null {
       headers: {
         'Retry-After': String(res.retryAfterSeconds),
         'X-RateLimit-Limit': String(res.limit),
-        'X-RateLimit-Remaining': '0',
+        'X-RateLimit-Remaining': String(res.remaining),
       },
     }
   );
+}
+
+/**
+ * Persistent Postgres-backed rate limiter via atomic `check_rate_limit` RPC.
+ * Falls back cleanly to in-memory sliding window if Postgres is temporarily unreachable.
+ */
+export async function checkPersistentRateLimit(
+  opts: RateLimitOptions
+): Promise<RateLimitResult> {
+  const windowSeconds = Math.max(1, Math.ceil(opts.windowMs / 1000));
+  const actorKey = opts.userId ? `u:${opts.userId}` : `ip:${getClientIpHash(opts.request)}`;
+  const bucketKey = `${opts.namespace}:${actorKey}`;
+
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin.rpc('check_rate_limit', {
+      p_bucket_key: bucketKey,
+      p_max_hits: opts.limit,
+      p_window_seconds: windowSeconds,
+    });
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!error && row && typeof row.allowed === 'boolean') {
+      const hitCount = Number(row.hit_count || 1);
+      return {
+        allowed: row.allowed,
+        limit: opts.limit,
+        remaining: Math.max(0, opts.limit - hitCount),
+        retryAfterSeconds: Number(row.retry_after_seconds || 0),
+      };
+    }
+
+    if (error) {
+      logger.warn({
+        service: 'rate-limit',
+        action: 'rpc_fallback',
+        error_code: error.code || 'RPC_ERROR',
+        namespace: opts.namespace,
+      });
+    }
+  } catch (err: any) {
+    logger.warn({
+      service: 'rate-limit',
+      action: 'rpc_exception_fallback',
+      namespace: opts.namespace,
+      error: err?.message || 'unknown',
+    });
+  }
+
+  return checkRateLimit(opts);
+}
+
+/**
+ * Persistent serverless rate limit gate returning HTTP 429 + `Retry-After` if exceeded.
+ */
+export async function enforcePersistentRateLimit(
+  opts: RateLimitOptions
+): Promise<NextResponse | null> {
+  const res = await checkPersistentRateLimit(opts);
+  if (res.allowed) return null;
+  return formatRateLimitResponse(res);
 }

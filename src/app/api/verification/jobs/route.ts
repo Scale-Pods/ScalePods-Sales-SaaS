@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -29,16 +30,13 @@ export async function GET(request: NextRequest) {
       .limit(10);
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'verification:jobs', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true, jobs: jobs || [] });
   } catch (err: any) {
     console.error('GET /api/verification/jobs error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed loading verification jobs' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'verification:jobs', action: 'handler_error', fallbackMessage: 'Failed loading verification jobs', request });
   }
 }
 
@@ -104,9 +102,6 @@ export async function POST(request: NextRequest) {
       );
     }
     console.error('POST /api/verification/jobs error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed starting verification job' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'verification:jobs', action: 'handler_error', fallbackMessage: 'Failed starting verification job', request });
   }
 }

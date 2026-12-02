@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { classifyInboundReply } from '@/lib/supabase-ai-copilot';
@@ -35,9 +36,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     console.error('POST /api/ai/classify error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to classify text' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'ai:classify', action: 'handler_error', fallbackMessage: 'Failed to classify text', request });
   }
 }

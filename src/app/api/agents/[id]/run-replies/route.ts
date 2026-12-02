@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -111,7 +112,7 @@ export async function POST(
 
     const { data: candidates, error: mErr } = await msgQuery;
     if (mErr) {
-      return NextResponse.json({ success: false, error: mErr.message }, { status: 500 });
+      return safeApiError(mErr, { service: 'agents:[id]:run-replies', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     // Pick latest unhandled inbound thread per unique thread_key (requiring campaign & lead links cleanly)
@@ -180,9 +181,6 @@ export async function POST(
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('POST /api/agents/[id]/run-replies error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed processing replies' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents:[id]:run-replies', action: 'handler_error', fallbackMessage: 'Failed processing replies', request });
   }
 }

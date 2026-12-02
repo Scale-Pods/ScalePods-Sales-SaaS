@@ -3,6 +3,7 @@ import { verifyUnsubscribeToken } from '@/lib/unsubscribe';
 import { dispatchWebhookEvent } from '@/lib/supabase-webhooks';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { recordAuditLog } from '@/lib/audit-log';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -118,6 +119,14 @@ export async function processWorkspaceUnsubscribe(
 }
 
 export async function GET(request: NextRequest) {
+  const rateLimited = await enforcePersistentRateLimit({
+    namespace: 'public_unsubscribe',
+    limit: 60,
+    windowMs: 60_000,
+    request,
+  });
+  if (rateLimited) return rateLimited;
+
   const token = request.nextUrl.searchParams.get('token');
   if (!token) {
     return new NextResponse(renderUnsubscribeHtml('Invalid or missing unsubscribe link.', false), {
@@ -159,6 +168,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await enforcePersistentRateLimit({
+    namespace: 'public_unsubscribe',
+    limit: 60,
+    windowMs: 60_000,
+    request,
+  });
+  if (rateLimited) return rateLimited;
+
   const token = request.nextUrl.searchParams.get('token');
   if (!token) {
     return NextResponse.json({ success: false, error: 'Missing unsubscribe token' }, { status: 400 });

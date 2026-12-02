@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -97,10 +98,7 @@ export async function GET(
     });
   } catch (err: any) {
     console.error('GET /api/agents/[id] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed fetching agent' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents:[id]', action: 'handler_error', fallbackMessage: 'Failed fetching agent', request });
   }
 }
 
@@ -162,7 +160,7 @@ export async function PATCH(
       .maybeSingle();
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'agents:[id]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
     if (!updated) {
       return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
@@ -171,10 +169,7 @@ export async function PATCH(
     return NextResponse.json({ success: true, agent: updated });
   } catch (err: any) {
     console.error('PATCH /api/agents/[id] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed updating agent' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents:[id]', action: 'handler_error', fallbackMessage: 'Failed updating agent', request });
   }
 }
 
@@ -190,22 +185,23 @@ export async function DELETE(
     const workspace = await getActiveWorkspace(supabase, user);
     const agentId = (await context.params).id;
 
-    const { error } = await supabase
+    const { data: deletedRows, error } = await supabase
       .from('workspace_agents')
       .delete()
       .eq('id', agentId)
-      .eq('workspace_id', workspace.id);
+      .eq('workspace_id', workspace.id)
+      .select('id');
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'agents:[id]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 });
     }
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
     console.error('DELETE /api/agents/[id] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed deleting agent' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents:[id]', action: 'handler_error', fallbackMessage: 'Failed deleting agent', request });
   }
 }

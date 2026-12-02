@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
       .maybeSingle();
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'ai-agent:memory', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -34,10 +35,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed loading workspace AI memory' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:memory', action: 'handler_error', fallbackMessage: 'Failed loading workspace AI memory', request });
   }
 }
 
@@ -69,14 +67,11 @@ export async function PATCH(request: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'ai-agent:memory', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true, memory: saved });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed saving workspace AI memory' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:memory', action: 'handler_error', fallbackMessage: 'Failed saving workspace AI memory', request });
   }
 }

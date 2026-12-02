@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { runSupabaseReplySync } from '@/lib/supabase-reply-sync';
@@ -25,9 +26,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result);
   } catch (err: any) {
     console.error('POST /api/sync/replies error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to sync replies' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'sync:replies', action: 'handler_error', fallbackMessage: 'Failed to sync replies', request });
   }
 }

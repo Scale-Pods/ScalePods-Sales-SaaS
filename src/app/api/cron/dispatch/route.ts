@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { isAuthorizedCronRequest } from '@/lib/cron-auth';
 import { runDispatchPass } from '@/lib/supabase-dispatch';
 
@@ -14,10 +15,7 @@ async function handleCronDispatch(request: NextRequest) {
     return NextResponse.json(result);
   } catch (err: any) {
     console.error('[cron/dispatch] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Cron dispatch failed' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'cron:dispatch', action: 'handler_error', fallbackMessage: 'Cron dispatch failed', request });
   }
 }
 

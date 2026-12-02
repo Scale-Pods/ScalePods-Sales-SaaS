@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import {
   getActiveWorkspace,
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
 
     const { data: items, error: sbErr } = await query;
     if (sbErr) {
-      return NextResponse.json({ success: false, error: sbErr.message }, { status: 500 });
+      return safeApiError(sbErr, { service: 'blocklist', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -55,10 +56,7 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to get blocklist' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'blocklist', action: 'handler_error', fallbackMessage: 'Failed to get blocklist', request });
   }
 }
 
@@ -99,10 +97,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (insErr || !item) {
-      return NextResponse.json(
-        { success: false, error: insErr?.message || 'Failed to add item to blocklist' },
-        { status: 500 }
-      );
+      return safeApiError(insErr, { service: 'blocklist', action: 'handler_error', fallbackMessage: 'Failed to add item to blocklist', request });
     }
 
     await recordAuditLog({
@@ -126,10 +121,7 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to add to blocklist' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'blocklist', action: 'handler_error', fallbackMessage: 'Failed to add to blocklist', request });
   }
 }
 
@@ -156,14 +148,18 @@ export async function DELETE(request: NextRequest) {
     );
     if (!guard.authorized) return guard.response;
 
-    const { error: delErr } = await supabase
+    const { data: deletedRows, error: delErr } = await supabase
       .from('global_blocklist')
       .delete()
       .eq('id', id)
-      .eq('workspace_id', workspace.id);
+      .eq('workspace_id', workspace.id)
+      .select('id');
 
     if (delErr) {
-      return NextResponse.json({ success: false, error: delErr.message }, { status: 500 });
+      return safeApiError(delErr, { service: 'blocklist', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Blocklist entry not found' }, { status: 404 });
     }
 
     await recordAuditLog({
@@ -180,9 +176,6 @@ export async function DELETE(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to remove from blocklist' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'blocklist', action: 'handler_error', fallbackMessage: 'Failed to remove from blocklist', request });
   }
 }

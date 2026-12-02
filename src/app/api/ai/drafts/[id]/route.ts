@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -52,7 +53,7 @@ export async function PATCH(
 
     if (error || !updated) {
       return NextResponse.json(
-        { success: false, error: error?.message || 'Draft not found' },
+        { success: false, error: 'Draft not found' },
         { status: 404 }
       );
     }
@@ -63,9 +64,6 @@ export async function PATCH(
     });
   } catch (error: any) {
     console.error('PATCH /api/ai/drafts/[id] error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to update draft' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'ai:drafts:[id]', action: 'handler_error', fallbackMessage: 'Failed to update draft', request });
   }
 }

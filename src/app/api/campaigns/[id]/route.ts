@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import {
@@ -67,10 +68,7 @@ export async function GET(
     });
   } catch (err: any) {
     console.error('Error in GET /api/campaigns/[id]:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to get campaign' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to get campaign', request });
   }
 }
 
@@ -236,10 +234,7 @@ export async function PATCH(
       .single();
 
     if (campErr || !updatedCampaign) {
-      return NextResponse.json(
-        { success: false, error: campErr?.message || 'Failed to update campaign' },
-        { status: 500 }
-      );
+      return safeApiError(campErr, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to update campaign', request });
     }
 
     // Auto-recompute ALL pending campaign_leads whenever Global Window, Days, or Timezone changes
@@ -375,10 +370,7 @@ export async function PATCH(
     });
   } catch (err: any) {
     console.error('Error in PATCH /api/campaigns/[id]:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update campaign' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to update campaign', request });
   }
 }
 
@@ -396,14 +388,18 @@ export async function DELETE(
 
     const workspace = await getActiveWorkspace(supabase, user);
 
-    const { error: dbErr } = await supabase
+    const { data: deletedRows, error: dbErr } = await supabase
       .from('campaigns')
       .delete()
       .eq('id', params.id)
-      .eq('workspace_id', workspace.id);
+      .eq('workspace_id', workspace.id)
+      .select('id');
 
     if (dbErr) {
-      return NextResponse.json({ success: false, error: dbErr.message }, { status: 500 });
+      return safeApiError(dbErr, { service: 'campaigns:[id]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
     }
 
     return NextResponse.json({
@@ -412,9 +408,6 @@ export async function DELETE(
     });
   } catch (err: any) {
     console.error('Error in DELETE /api/campaigns/[id]:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete campaign' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]', action: 'handler_error', fallbackMessage: 'Failed to delete campaign', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { runDeliverabilityCycle } from '@/lib/deliverability-agent';
@@ -39,9 +40,6 @@ export async function POST(
     });
   } catch (err: any) {
     console.error('POST /api/agents/[id]/run-deliverability error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed running deliverability check' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents:[id]:run-deliverability', action: 'handler_error', fallbackMessage: 'Failed running deliverability check', request });
   }
 }

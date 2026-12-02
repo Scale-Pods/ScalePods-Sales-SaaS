@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { recordAuditLog } from '@/lib/audit-log';
@@ -121,9 +122,6 @@ export async function POST(
     });
   } catch (err: any) {
     console.error('POST /api/verification/jobs/[jobId]/resolve error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed resolving verification job' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'verification:jobs:[jobId]:resolve', action: 'handler_error', fallbackMessage: 'Failed resolving verification job', request });
   }
 }

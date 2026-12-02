@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { runDeliverabilityCycle } from '@/lib/deliverability-agent';
 import { isAuthorizedCronRequest } from '@/lib/cron-auth';
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
       .eq('status', 'active');
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'cron:deliverability-agent', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const results: Array<{ workspaceId: string; agentId: string; healthScore?: number; error?: string }> = [];
@@ -48,9 +49,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (err: any) {
     console.error('POST /api/cron/deliverability-agent error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Deliverability cron failed' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'cron:deliverability-agent', action: 'handler_error', fallbackMessage: 'Deliverability cron failed', request });
   }
 }

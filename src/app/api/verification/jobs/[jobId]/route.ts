@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { processVerificationJob } from '@/lib/verification-jobs';
@@ -38,9 +39,6 @@ export async function GET(
     return NextResponse.json({ success: true, job: currentJob });
   } catch (err: any) {
     console.error('GET /api/verification/jobs/[jobId] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed fetching verification job' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'verification:jobs:[jobId]', action: 'handler_error', fallbackMessage: 'Failed fetching verification job', request });
   }
 }

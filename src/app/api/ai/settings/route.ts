@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { getWorkspaceAiSettings } from '@/lib/supabase-ai-copilot';
@@ -18,10 +19,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, settings });
   } catch (error: any) {
     console.error('GET /api/ai/settings error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to fetch AI settings' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'ai:settings', action: 'handler_error', fallbackMessage: 'Failed to fetch AI settings', request });
   }
 }
 
@@ -76,15 +74,12 @@ export async function PATCH(request: NextRequest) {
       .single();
 
     if (upErr) {
-      return NextResponse.json({ success: false, error: upErr.message }, { status: 500 });
+      return safeApiError(upErr, { service: 'ai:settings', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true, settings: updated });
   } catch (error: any) {
     console.error('PATCH /api/ai/settings error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to update AI settings' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'ai:settings', action: 'handler_error', fallbackMessage: 'Failed to update AI settings', request });
   }
 }

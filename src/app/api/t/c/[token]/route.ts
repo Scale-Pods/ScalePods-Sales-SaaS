@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { validateWebhookUrl } from '@/lib/ssrf';
 import { detectTrackingBotHit } from '@/lib/tracking-guard';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,14 @@ export async function GET(
 ) {
   const params = await context.params;
   try {
+    const rateLimited = await enforcePersistentRateLimit({
+      namespace: 'public_click_track',
+      limit: 120,
+      windowMs: 60_000,
+      request,
+    });
+    if (rateLimited) return rateLimited;
+
     const token = params.token;
     if (!token) {
       return NextResponse.json({ error: 'Token is required' }, { status: 400 });

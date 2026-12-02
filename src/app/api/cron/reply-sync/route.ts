@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { isAuthorizedCronRequest } from '@/lib/cron-auth';
 import { runSupabaseReplySync } from '@/lib/supabase-reply-sync';
 
@@ -14,10 +15,7 @@ async function handleCronReplySync(request: NextRequest) {
     return NextResponse.json(result);
   } catch (err: any) {
     console.error('[cron/reply-sync] error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Cron reply sync failed' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'cron:reply-sync', action: 'handler_error', fallbackMessage: 'Cron reply sync failed', request });
   }
 }
 

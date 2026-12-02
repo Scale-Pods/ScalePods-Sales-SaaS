@@ -9,6 +9,7 @@ import {
 } from '@/lib/billing/plans';
 import { calculatePlanChangePreview } from '@/lib/billing/proration';
 import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/billing/security';
+import { readBoundedJson, safeApiError } from '@/lib/security';
 import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -37,10 +38,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rateLimited = enforceBillingRateLimit('rzp_create_sub', workspace.id, request);
+    const rateLimited = await enforceBillingRateLimit('rzp_create_sub', workspace.id, request);
     if (rateLimited) return rateLimited;
 
-    const body = await request.json().catch(() => ({}));
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, {
+      allowEmpty: true,
+      allowKeys: ['plan_slug'],
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const planSlug = body.plan_slug;
 
     if (!isPaidPlanSlug(planSlug)) {

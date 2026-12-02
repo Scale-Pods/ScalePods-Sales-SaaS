@@ -3,6 +3,8 @@ import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { classifyUniboxMessage, mapWithConcurrency } from '@/lib/decision-engine';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
+import { readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -22,7 +24,18 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
-    const body = await request.json().catch(() => ({}));
+    const rateLimited = await enforcePersistentRateLimit({
+      namespace: 'unibox_triage',
+      limit: 20,
+      windowMs: 60_000,
+      userId: workspace.id,
+      request,
+    });
+    if (rateLimited) return rateLimited;
+
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const mode = body.mode === 'untriaged_batch' ? 'untriaged_batch' : 'single';
     const threadKey = typeof body.threadKey === 'string' ? body.threadKey.trim() : '';
     const force = body.force === true;
@@ -53,7 +66,7 @@ export async function POST(request: NextRequest) {
         .limit(limit * 3);
 
       if (qErr) {
-        return NextResponse.json({ success: false, error: qErr.message }, { status: 500 });
+        return safeApiError(qErr, { service: 'unibox:triage', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
 
       // Deduplicate by thread_key (latest untriaged message per active-campaign thread)
@@ -92,7 +105,8 @@ export async function POST(request: NextRequest) {
             classifier_model: res.classifier_model,
             triaged_at: nowIso,
           })
-          .eq('id', msg.id);
+          .eq('id', msg.id)
+          .eq('workspace_id', workspace.id);
 
         const clRaw = Array.isArray(msg.campaign_leads) ? msg.campaign_leads[0] : msg.campaign_leads;
         if (
@@ -104,7 +118,8 @@ export async function POST(request: NextRequest) {
           await admin
             .from('campaign_leads')
             .update({ crm_status: res.legacy_crm_status, updated_at: nowIso })
-            .eq('id', clRaw.id);
+            .eq('id', clRaw.id)
+            .eq('workspace_id', workspace.id);
         }
 
         return {
@@ -221,10 +236,17 @@ export async function POST(request: NextRequest) {
         classifier_model: result.classifier_model,
         triaged_at: nowIso,
       })
-      .eq('id', targetInbound.id);
+      .eq('id', targetInbound.id)
+      .eq('workspace_id', workspace.id);
 
     if (updErr) {
-      return NextResponse.json({ success: false, error: updErr.message }, { status: 500 });
+      return safeApiError(updErr, {
+        service: 'unibox-triage',
+        action: 'update_message_triage',
+        fallbackMessage: 'Failed to save reply triage result.',
+        request,
+        workspaceId: workspace.id,
+      });
     }
 
     let updatedCrmStatus: string | null = null;
@@ -241,7 +263,8 @@ export async function POST(request: NextRequest) {
       await admin
         .from('campaign_leads')
         .update({ crm_status: result.legacy_crm_status, updated_at: nowIso })
-        .eq('id', clRaw.id);
+        .eq('id', clRaw.id)
+        .eq('workspace_id', workspace.id);
       updatedCrmStatus = result.legacy_crm_status;
     }
 
@@ -264,10 +287,11 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (err: any) {
-    console.error('POST /api/unibox/triage error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to triage thread' },
-      { status: 500 }
-    );
+    return safeApiError(err, {
+      service: 'unibox-triage',
+      action: 'triage',
+      fallbackMessage: 'Failed to triage thread.',
+      request,
+    });
   }
 }

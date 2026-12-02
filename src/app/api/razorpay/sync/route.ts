@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { getPlanSlugByRazorpayPlanId, getRazorpayClient } from '@/lib/billing/plans';
 import { SubscriptionStatus, syncWorkspaceQuotasRow } from '@/lib/billing/quotas';
+import { enforceBillingRateLimit } from '@/lib/billing/security';
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/billing/invoices';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,9 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const rateLimited = await enforceBillingRateLimit('rzp_sync', workspace.id, request);
+    if (rateLimited) return rateLimited;
+
     const admin = createAdminClient();
     const { data: subRow } = await admin
       .from('workspace_subscriptions')

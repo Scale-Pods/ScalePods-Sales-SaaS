@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import crypto from 'crypto';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -91,7 +92,7 @@ export async function POST(request: NextRequest) {
         .select('id')
         .single();
       if (sessErr || !createdSession) {
-        return NextResponse.json({ success: false, error: sessErr?.message || 'Session creation failed' }, { status: 500 });
+        return safeApiError(sessErr, { service: 'ai-agent:upload', action: 'handler_error', fallbackMessage: 'Session creation failed', request });
       }
       sessionId = createdSession.id;
     }
@@ -157,7 +158,7 @@ export async function POST(request: NextRequest) {
 
     if (dbErr || !uploadRow) {
       await admin.storage.from('ai-agent-uploads').remove([storagePath]).catch(() => {});
-      return NextResponse.json({ success: false, error: dbErr?.message || 'Failed saving upload record' }, { status: 500 });
+      return safeApiError(dbErr, { service: 'ai-agent:upload', action: 'handler_error', fallbackMessage: 'Failed saving upload record', request });
     }
 
     const { data: signedData } = await admin.storage
@@ -174,6 +175,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (err: any) {
     console.error('POST /api/ai-agent/upload error:', err);
-    return NextResponse.json({ success: false, error: err?.message || 'Upload failed' }, { status: 500 });
+    return safeApiError(err, { service: 'ai-agent:upload', action: 'handler_error', fallbackMessage: 'Upload failed', request });
   }
 }

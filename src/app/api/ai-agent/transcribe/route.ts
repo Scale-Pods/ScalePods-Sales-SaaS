@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
 
@@ -57,9 +58,6 @@ export async function POST(request: NextRequest) {
       text: String(data.text || '').trim(),
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Voice transcription error' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:transcribe', action: 'handler_error', fallbackMessage: 'Voice transcription error', request });
   }
 }

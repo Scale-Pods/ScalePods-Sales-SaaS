@@ -11,6 +11,7 @@ import {
 } from '@/lib/billing/plans';
 import { syncWorkspaceQuotasRow } from '@/lib/billing/quotas';
 import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/billing/security';
+import { readBoundedJson } from '@/lib/security';
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/billing/invoices';
 import { finalizeReplacedSubscription } from '@/lib/billing/sync';
 import { recordAuditLog } from '@/lib/audit-log';
@@ -33,10 +34,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rateLimited = enforceBillingRateLimit('rzp_verify_sub', workspace.id, request);
+    const rateLimited = await enforceBillingRateLimit('rzp_verify_sub', workspace.id, request);
     if (rateLimited) return rateLimited;
 
-    const body = await request.json().catch(() => ({}));
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const paymentId = String(body.razorpay_payment_id || '').trim();
     const signature = String(body.razorpay_signature || '').trim();
     const submittedSubId = String(body.razorpay_subscription_id || '').trim();

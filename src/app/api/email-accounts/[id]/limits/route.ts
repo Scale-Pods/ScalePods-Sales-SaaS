@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -42,7 +43,7 @@ export async function PATCH(
 
     if (error || !updated) {
       return NextResponse.json(
-        { success: false, error: error?.message || 'Account not found' },
+        { success: false, error: 'Account not found' },
         { status: error?.code === 'PGRST116' ? 404 : 500 }
       );
     }
@@ -53,9 +54,6 @@ export async function PATCH(
       message: 'Account sending limits updated successfully',
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update limits' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'email-accounts:[id]:limits', action: 'handler_error', fallbackMessage: 'Failed to update limits', request });
   }
 }

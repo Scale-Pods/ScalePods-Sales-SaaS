@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { executePendingAction } from '@/lib/ai-ops-agent';
@@ -253,9 +254,6 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to execute AI action' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:execute', action: 'handler_error', fallbackMessage: 'Failed to execute AI action', request });
   }
 }

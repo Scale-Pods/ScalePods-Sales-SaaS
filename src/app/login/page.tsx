@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { sanitizeLocalRedirectPath } from '@/lib/url-safety';
 import { Mail, Lock, ArrowRight, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { ScalePodsHeroReveal } from '@/components/ui/animations';
 
@@ -26,9 +27,7 @@ export default function LoginPage() {
         setSessionExpiredNotice(true);
       }
       const rawReturnTo = params.get('returnTo') || '/';
-      if (rawReturnTo.startsWith('/') && !rawReturnTo.startsWith('//')) {
-        setReturnToPath(rawReturnTo);
-      }
+      setReturnToPath(sanitizeLocalRedirectPath(rawReturnTo, '/'));
     } catch {}
   }, []);
 

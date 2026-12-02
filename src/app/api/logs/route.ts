@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import {
   getActiveWorkspace,
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest) {
       .limit(50);
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'logs', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const logs = (rows || []).map((m: any) => ({
@@ -115,9 +116,6 @@ export async function GET(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('Failed to retrieve logs:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to retrieve logs' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'logs', action: 'handler_error', fallbackMessage: 'Failed to retrieve logs', request });
   }
 }

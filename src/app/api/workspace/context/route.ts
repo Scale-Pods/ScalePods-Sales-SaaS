@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
@@ -52,7 +53,8 @@ export async function GET(request: NextRequest) {
       res.cookies.set(WORKSPACE_COOKIE_NAME, workspace.id, {
         path: '/',
         sameSite: 'lax',
-        httpOnly: false,
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
         maxAge: 30 * 24 * 60 * 60,
       });
     }
@@ -61,10 +63,7 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to resolve workspace context' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:context', action: 'handler_error', fallbackMessage: 'Failed to resolve workspace context', request });
   }
 }
 
@@ -111,7 +110,8 @@ export async function POST(request: NextRequest) {
     res.cookies.set(WORKSPACE_COOKIE_NAME, workspace.id, {
       path: '/',
       sameSite: 'lax',
-      httpOnly: false,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
       maxAge: 30 * 24 * 60 * 60,
     });
 
@@ -119,9 +119,6 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to switch workspace' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:context', action: 'handler_error', fallbackMessage: 'Failed to switch workspace', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -52,9 +53,6 @@ export async function GET(request: NextRequest) {
       retention_policy: '30d AI & Webhooks · 60d Agent Runs · 90d Raw Logs',
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load workspace storage stats' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:storage', action: 'handler_error', fallbackMessage: 'Failed to load workspace storage stats', request });
   }
 }

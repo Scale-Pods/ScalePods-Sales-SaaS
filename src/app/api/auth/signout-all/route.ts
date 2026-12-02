@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { recordAuditLog } from '@/lib/audit-log';
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
 
     const { error } = await supabase.auth.signOut({ scope: 'global' });
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'auth:signout-all', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -40,9 +41,6 @@ export async function POST(request: NextRequest) {
       message: 'Signed out of all devices successfully',
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to sign out of all devices' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'auth:signout-all', action: 'handler_error', fallbackMessage: 'Failed to sign out of all devices', request });
   }
 }

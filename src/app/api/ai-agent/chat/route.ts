@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest) {
         .select('id')
         .single();
       if (sErr || !createdSession) {
-        return NextResponse.json({ success: false, error: sErr?.message || 'Failed creating session' }, { status: 500 });
+        return safeApiError(sErr, { service: 'ai-agent:chat', action: 'handler_error', fallbackMessage: 'Failed creating session', request });
       }
       sessionId = createdSession.id;
     } else {
@@ -155,7 +156,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (uErr) {
-      return NextResponse.json({ success: false, error: uErr.message }, { status: 500 });
+      return safeApiError(uErr, { service: 'ai-agent:chat', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const acceptHeader = request.headers.get('accept') || '';
@@ -194,7 +195,7 @@ export async function POST(request: NextRequest) {
         .single();
 
       if (aErr) {
-        return NextResponse.json({ success: false, error: aErr.message }, { status: 500 });
+        return safeApiError(aErr, { service: 'ai-agent:chat', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
       }
 
       return NextResponse.json({
@@ -315,9 +316,6 @@ export async function POST(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('POST /api/ai-agent/chat error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'AI Ops Agent failed' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:chat', action: 'handler_error', fallbackMessage: 'AI Ops Agent failed', request });
   }
 }

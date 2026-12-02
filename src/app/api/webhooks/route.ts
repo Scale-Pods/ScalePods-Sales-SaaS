@@ -8,6 +8,7 @@ import {
 } from '@/lib/workspace';
 import { validateWebhookUrl } from '@/lib/ssrf';
 import { requirePlanFeature } from '@/lib/billing/quotas';
+import {readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false });
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'webhooks', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -50,10 +51,7 @@ export async function GET(request: NextRequest) {
     const wsErr = handleWorkspaceError(error);
     if (wsErr) return wsErr;
     console.error('GET /api/webhooks error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to fetch webhooks' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'webhooks', action: 'handler_error', fallbackMessage: 'Failed to fetch webhooks', request });
   }
 }
 
@@ -76,7 +74,9 @@ export async function POST(request: NextRequest) {
       'Creating webhooks'
     );
     if (!guard.authorized) return guard.response;
-    const body = await request.json();
+    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     if (!body.url) {
       return NextResponse.json(
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (insErr) {
-      return NextResponse.json({ success: false, error: insErr.message }, { status: 500 });
+      return safeApiError(insErr, { service: 'webhooks', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json(
@@ -137,10 +137,7 @@ export async function POST(request: NextRequest) {
     const wsErr = handleWorkspaceError(error);
     if (wsErr) return wsErr;
     console.error('POST /api/webhooks error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to create webhook' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'webhooks', action: 'handler_error', fallbackMessage: 'Failed to create webhook', request });
   }
 }
 
@@ -169,14 +166,18 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Webhook ID is required' }, { status: 400 });
     }
 
-    const { error: delErr } = await supabase
+    const { data: deletedRows, error: delErr } = await supabase
       .from('webhooks')
       .delete()
       .eq('id', id)
-      .eq('workspace_id', workspace.id);
+      .eq('workspace_id', workspace.id)
+      .select('id');
 
     if (delErr) {
-      return NextResponse.json({ success: false, error: delErr.message }, { status: 500 });
+      return safeApiError(delErr, { service: 'webhooks', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Webhook not found' }, { status: 404 });
     }
 
     return NextResponse.json({ success: true, message: 'Webhook deleted' });
@@ -184,9 +185,6 @@ export async function DELETE(request: NextRequest) {
     const wsErr = handleWorkspaceError(error);
     if (wsErr) return wsErr;
     console.error('DELETE /api/webhooks error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to delete webhook' },
-      { status: 500 }
-    );
+    return safeApiError(error, { service: 'webhooks', action: 'handler_error', fallbackMessage: 'Failed to delete webhook', request });
   }
 }

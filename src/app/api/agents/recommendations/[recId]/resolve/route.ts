@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { recordAuditLog } from '@/lib/audit-log';
@@ -57,7 +58,7 @@ export async function POST(
       .maybeSingle();
 
     if (claimErr) {
-      return NextResponse.json({ success: false, error: claimErr.message }, { status: 500 });
+      return safeApiError(claimErr, { service: 'agents:recommendations:[recId]:resolve', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
     if (!claimed) {
       return NextResponse.json(
@@ -123,9 +124,6 @@ export async function POST(
     });
   } catch (err: any) {
     console.error('POST /api/agents/recommendations/[recId]/resolve error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed resolving recommendation' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents:recommendations:[recId]:resolve', action: 'handler_error', fallbackMessage: 'Failed resolving recommendation', request });
   }
 }

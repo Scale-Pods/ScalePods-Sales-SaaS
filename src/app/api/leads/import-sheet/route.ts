@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { parseCsvTextToTable, parseGoogleSheetsExportUrl } from '@/lib/lead-importer';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -75,9 +76,6 @@ export async function POST(request: NextRequest) {
       totalRows: table.rows.length,
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed importing Google Sheet' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'leads:import-sheet', action: 'handler_error', fallbackMessage: 'Failed importing Google Sheet', request });
   }
 }

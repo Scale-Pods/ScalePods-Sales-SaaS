@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
@@ -75,7 +76,7 @@ export async function GET(request: NextRequest) {
 
     if (pageRes.error) {
       console.error('get_unibox_threads_page error:', pageRes.error);
-      return NextResponse.json({ success: false, error: pageRes.error.message }, { status: 500 });
+      return safeApiError(pageRes.error, { service: 'unibox:threads', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const pageRows = (pageRes.data || []) as Array<{
@@ -308,9 +309,6 @@ export async function GET(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('GET /api/unibox/threads error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch unibox threads' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'unibox:threads', action: 'handler_error', fallbackMessage: 'Failed to fetch unibox threads', request });
   }
 }

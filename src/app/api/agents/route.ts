@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { ensureDefaultDeliverabilityAgent } from '@/lib/deliverability-agent';
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false });
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'agents', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     const agentIds = (agents || []).map((a: any) => a.id);
@@ -136,10 +137,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, agents: enriched });
   } catch (err: any) {
     console.error('GET /api/agents error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed loading agents' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents', action: 'handler_error', fallbackMessage: 'Failed loading agents', request });
   }
 }
 
@@ -190,15 +188,12 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'agents', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true, agent: created }, { status: 201 });
   } catch (err: any) {
     console.error('POST /api/agents error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed creating agent' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'agents', action: 'handler_error', fallbackMessage: 'Failed creating agent', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { assignUniboxThread } from '@/lib/supabase-unibox';
@@ -35,9 +36,6 @@ export async function PATCH(
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to assign thread' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'unibox:threads:[threadKey]:assign', action: 'handler_error', fallbackMessage: 'Failed to assign thread', request });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -28,7 +29,7 @@ export async function GET(
       .order('created_at', { ascending: false });
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'campaigns:[id]:subsequences', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -36,10 +37,7 @@ export async function GET(
       subsequences: data || [],
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch subsequences' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:subsequences', action: 'handler_error', fallbackMessage: 'Failed to fetch subsequences', request });
   }
 }
 
@@ -112,17 +110,11 @@ export async function POST(
       .single();
 
     if (insErr || !created) {
-      return NextResponse.json(
-        { success: false, error: insErr?.message || 'Failed to create subsequence' },
-        { status: 500 }
-      );
+      return safeApiError(insErr, { service: 'campaigns:[id]:subsequences', action: 'handler_error', fallbackMessage: 'Failed to create subsequence', request });
     }
 
     return NextResponse.json({ success: true, subsequence: created }, { status: 201 });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to create subsequence' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:subsequences', action: 'handler_error', fallbackMessage: 'Failed to create subsequence', request });
   }
 }

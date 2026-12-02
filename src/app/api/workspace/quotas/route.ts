@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { getWorkspaceLeadQuotaStatus, previewNetNewLeads } from '@/lib/quotas';
@@ -20,10 +21,7 @@ export async function GET(request: NextRequest) {
       ...quota,
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch workspace lead quotas' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:quotas', action: 'handler_error', fallbackMessage: 'Failed to fetch workspace lead quotas', request });
   }
 }
 
@@ -51,9 +49,6 @@ export async function POST(request: NextRequest) {
       exceeds_quota: preview.attempted_new_leads > preview.remaining_leads,
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to preview lead quota' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'workspace:quotas', action: 'handler_error', fallbackMessage: 'Failed to preview lead quota', request });
   }
 }

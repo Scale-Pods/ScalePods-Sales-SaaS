@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { deleteTrackingDomain } from '@/lib/tracking-domains';
@@ -21,9 +22,6 @@ export async function DELETE(
 
     return NextResponse.json({ success: true, message: 'Tracking domain deleted' });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete tracking domain' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'tracking-domains:[id]', action: 'handler_error', fallbackMessage: 'Failed to delete tracking domain', request });
   }
 }

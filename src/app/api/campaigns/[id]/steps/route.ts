@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { normalizeTemplateVariables } from '@/lib/spintax';
@@ -154,7 +155,7 @@ export async function POST(
 
     if (stepErr || !newStep) {
       console.error('Failed to insert step:', stepErr);
-      return NextResponse.json({ success: false, error: stepErr?.message || 'Failed to create step' }, { status: 500 });
+      return safeApiError(stepErr, { service: 'campaigns:[id]:steps', action: 'handler_error', fallbackMessage: 'Failed to create step', request });
     }
 
     return NextResponse.json({
@@ -163,9 +164,6 @@ export async function POST(
     });
   } catch (err: any) {
     console.error('Error in POST /api/campaigns/[id]/steps:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to add step' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:[id]:steps', action: 'handler_error', fallbackMessage: 'Failed to add step', request });
   }
 }

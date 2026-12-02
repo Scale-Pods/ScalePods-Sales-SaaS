@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import {
   getActiveWorkspace,
@@ -129,7 +130,7 @@ export async function PATCH(
 
     if (dbErr) {
       console.error('Failed to update email account in Supabase:', dbErr);
-      return NextResponse.json({ success: false, error: dbErr.message }, { status: 500 });
+      return safeApiError(dbErr, { service: 'email-accounts:[id]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     await recordAuditLog({
@@ -153,10 +154,7 @@ export async function PATCH(
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('Error in PATCH /api/email-accounts/[id]:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update account' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'email-accounts:[id]', action: 'handler_error', fallbackMessage: 'Failed to update account', request });
   }
 }
 
@@ -182,15 +180,19 @@ export async function DELETE(
     );
     if (!guard.authorized) return guard.response;
 
-    const { error: dbErr } = await supabase
+    const { data: deletedRows, error: dbErr } = await supabase
       .from('email_accounts')
       .delete()
       .eq('id', params.id)
-      .eq('workspace_id', workspace.id);
+      .eq('workspace_id', workspace.id)
+      .select('id');
 
     if (dbErr) {
       console.error('Failed to delete email account from Supabase:', dbErr);
-      return NextResponse.json({ success: false, error: dbErr.message }, { status: 500 });
+      return safeApiError(dbErr, { service: 'email-accounts:[id]', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return NextResponse.json({ success: false, error: 'Email account not found' }, { status: 404 });
     }
 
     await recordAuditLog({
@@ -211,9 +213,6 @@ export async function DELETE(
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('Error in DELETE /api/email-accounts/[id]:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to delete account' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'email-accounts:[id]', action: 'handler_error', fallbackMessage: 'Failed to delete account', request });
   }
 }

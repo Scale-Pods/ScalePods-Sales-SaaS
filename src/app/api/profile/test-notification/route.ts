@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { getWorkspaceNotificationSettings, sendTestReplyNotification } from '@/lib/reply-notifications';
@@ -50,9 +51,6 @@ export async function POST(request: NextRequest) {
         : `Test notification dispatched to ${targetEmail} via ${res.fromEmail}`,
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed sending test notification' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'profile:test-notification', action: 'handler_error', fallbackMessage: 'Failed sending test notification', request });
   }
 }

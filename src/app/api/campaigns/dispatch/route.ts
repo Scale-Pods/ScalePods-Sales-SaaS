@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { runDispatchPass } from '@/lib/supabase-dispatch';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
@@ -24,9 +25,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result);
   } catch (err: any) {
     console.error('Campaign dispatch error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Dispatch cycle execution failed' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'campaigns:dispatch', action: 'handler_error', fallbackMessage: 'Dispatch cycle execution failed', request });
   }
 }

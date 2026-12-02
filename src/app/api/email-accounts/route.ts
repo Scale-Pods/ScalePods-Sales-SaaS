@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
 
     if (dbErr) {
       console.error('Failed to fetch email accounts from Supabase:', dbErr);
-      return NextResponse.json({ success: false, error: dbErr.message }, { status: 500 });
+      return safeApiError(dbErr, { service: 'email-accounts', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -78,9 +79,6 @@ export async function GET(request: NextRequest) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
     console.error('Error in GET /api/email-accounts:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to list email accounts' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'email-accounts', action: 'handler_error', fallbackMessage: 'Failed to list email accounts', request });
   }
 }

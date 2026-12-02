@@ -6,6 +6,7 @@ import { encryptCredentialVault, getCurrentKeyVersion } from '@/lib/crypto';
 import { classifyDomainMx } from '@/lib/deliverability';
 import { checkCanAddEmailAccount } from '@/lib/quotas';
 import { resolveProviderConnectionConfig } from '@/lib/email-connect-helpers';
+import {readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,9 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
-    const body = await request.json();
+    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     let config;
     try {
@@ -174,7 +177,7 @@ export async function POST(request: NextRequest) {
 
     if (dbErr) {
       console.error('Failed to save email account to Supabase:', dbErr);
-      return NextResponse.json({ success: false, error: dbErr.message }, { status: 500 });
+      return safeApiError(dbErr, { service: 'email-accounts:connect', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({
@@ -186,15 +189,12 @@ export async function POST(request: NextRequest) {
       account: savedAccount,
     });
   } catch (err: any) {
-    console.error('Error connecting email account:', err);
-    const statusCode = err?.statusCode || 500;
-    return NextResponse.json(
-      {
-        success: false,
-        ...(err?.code ? { code: err.code } : {}),
-        error: err?.message || 'Failed to connect email account',
-      },
-      { status: statusCode }
-    );
+    return safeApiError(err, {
+      service: 'email-accounts:connect',
+      action: 'connect_account',
+      fallbackMessage: 'Failed to connect email account.',
+      status: err?.statusCode || 500,
+      request,
+    });
   }
 }

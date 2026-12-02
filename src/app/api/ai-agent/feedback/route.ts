@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 
@@ -40,14 +41,11 @@ export async function PATCH(request: NextRequest) {
       .eq('workspace_id', workspace.id);
 
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return safeApiError(error, { service: 'ai-agent:feedback', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
     return NextResponse.json({ success: true, feedback });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed updating feedback' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'ai-agent:feedback', action: 'handler_error', fallbackMessage: 'Failed updating feedback', request });
   }
 }

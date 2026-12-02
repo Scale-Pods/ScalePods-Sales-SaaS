@@ -59,7 +59,11 @@ export async function createClient(token?: string) {
       setAll(cookiesToSet) {
         try {
           cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options)
+            cookieStore.set(name, value, {
+              ...options,
+              sameSite: (options?.sameSite as 'lax' | 'strict' | 'none') || 'lax',
+              secure: process.env.NODE_ENV === 'production' ? true : options?.secure,
+            })
           );
         } catch {
           // Can be safely ignored if middleware handles session refreshes

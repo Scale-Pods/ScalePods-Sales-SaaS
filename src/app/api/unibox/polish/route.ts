@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
-import { enforceRateLimit } from '@/lib/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
 import { requirePlanFeature } from '@/lib/billing/quotas';
+import { readBoundedJson, safeApiError } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,20 +23,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'unibox_polish',
-      limit: 30,
+      limit: 20,
       windowMs: 60_000,
-      userId: user.id,
+      userId: workspace.id,
       request,
     });
     if (rateLimited) return rateLimited;
 
-    const workspace = await getActiveWorkspace(supabase, user, request);
     const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
     if (featureGate) return featureGate;
 
-    const body = await request.json();
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: false });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const draftText = typeof body.draftText === 'string' ? body.draftText.trim() : '';
     const mode: PolishMode = ['polish', 'formalize', 'elaborate', 'shorten'].includes(body.mode)
       ? body.mode
@@ -143,9 +146,6 @@ Rules:
     return NextResponse.json({ success: false, error: lastErr || 'Polish failed' }, { status: 500 });
   } catch (err: any) {
     console.error('POST /api/unibox/polish error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed polishing reply' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'unibox:polish', action: 'handler_error', fallbackMessage: 'Failed polishing reply', request });
   }
 }

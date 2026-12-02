@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { MAX_IMPORT_FILE_BYTES } from '@/lib/file-validator';
 import { parseLeadImportFile } from '@/lib/lead-importer';
+import { enforcePersistentRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,15 @@ export async function POST(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = await enforcePersistentRateLimit({
+      namespace: 'leads_parse_file',
+      limit: 10,
+      windowMs: 60_000,
+      userId: user.id,
+      request,
+    });
+    if (rateLimited) return rateLimited;
 
     const formData = await request.formData();
     const file = formData.get('file');

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { ensureWorkspaceWallet } from '@/lib/credits';
@@ -29,9 +30,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (err: any) {
     console.error('GET /api/credits error:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed loading credit wallet' },
-      { status: 500 }
-    );
+    return safeApiError(err, { service: 'credits', action: 'handler_error', fallbackMessage: 'Failed loading credit wallet', request });
   }
 }
