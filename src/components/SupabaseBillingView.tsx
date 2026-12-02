@@ -255,6 +255,7 @@ export function SupabaseBillingView() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const checkoutLockRef = React.useRef(false);
   const [checkoutStep, setCheckoutStep] = useState<CheckoutStep>(null);
   const [billingInterval, setBillingInterval] = useState<'monthly' | 'annual'>('monthly');
   const [activationSuccessMsg, setActivationSuccessMsg] = useState<string | null>(null);
@@ -289,6 +290,10 @@ export function SupabaseBillingView() {
   const fetchBillingData = useCallback(async (signal?: AbortSignal, force = false) => {
     try {
       setLoading(true);
+      if (force) {
+        invalidateClientCache('/api/billing/');
+        invalidateClientCache('/api/razorpay/');
+      }
       const [entData, profData] = await Promise.all([
         cachedFetchJson('/api/billing/entitlements', { ttlMs: 30_000, signal, force }),
         cachedFetchJson('/api/razorpay/billing-profile', { ttlMs: 30_000, signal, force }),
@@ -350,6 +355,8 @@ export function SupabaseBillingView() {
   };
 
   const startRazorpayCheckout = async (planSlug: PlanSlug) => {
+    if (checkoutLockRef.current) return;
+    checkoutLockRef.current = true;
     setBusyPlan(planSlug);
     setCheckoutStep('creating');
     setUpgradePreview(null);
@@ -388,6 +395,7 @@ export function SupabaseBillingView() {
         theme: { color: '#2563EB' },
         modal: {
           ondismiss: () => {
+            checkoutLockRef.current = false;
             setBusyPlan(null);
             setCheckoutStep(null);
           },
@@ -413,13 +421,14 @@ export function SupabaseBillingView() {
                 }`
               );
               showToast('success', `Plan activated (${verifyData.subscription_status}).`);
-              await fetchBillingData();
+              await fetchBillingData(undefined, true);
             } else {
               showToast('error', verifyData.error || 'Subscription verification failed');
             }
           } catch {
             showToast('error', 'Network error verifying subscription');
           } finally {
+            checkoutLockRef.current = false;
             setBusyPlan(null);
             setCheckoutStep(null);
           }
@@ -428,6 +437,7 @@ export function SupabaseBillingView() {
 
       if (typeof rzp.on === 'function') {
         rzp.on('payment.failed', (resp: any) => {
+          checkoutLockRef.current = false;
           setBusyPlan(null);
           setCheckoutStep(null);
           const desc = resp?.error?.description || 'Payment failed. Please try again.';
@@ -441,6 +451,7 @@ export function SupabaseBillingView() {
       showToast('error', 'Failed to start Razorpay checkout');
     } finally {
       if (!checkoutOpened) {
+        checkoutLockRef.current = false;
         setBusyPlan(null);
         setCheckoutStep(null);
       }
@@ -469,7 +480,7 @@ export function SupabaseBillingView() {
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.success) {
           showToast('success', `Downgrade to ${targetPlan.name} scheduled for end of billing cycle.`);
-          await fetchBillingData();
+          await fetchBillingData(undefined, true);
         } else {
           showToast('error', data.error || 'Failed to schedule downgrade');
         }
@@ -520,7 +531,7 @@ export function SupabaseBillingView() {
           showToast('success', 'Subscription confirmed for cancellation at end of current cycle in Razorpay.');
         }
         setShowCancelModal(false);
-        await fetchBillingData();
+        await fetchBillingData(undefined, true);
       } else {
         showToast('error', data.error || 'Failed to update subscription status');
       }
@@ -542,7 +553,7 @@ export function SupabaseBillingView() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         showToast('success', 'Scheduled downgrade cancelled. You will stay on your current plan.');
-        await fetchBillingData();
+        await fetchBillingData(undefined, true);
       } else {
         showToast('error', data.error || 'Could not cancel scheduled downgrade');
       }
@@ -577,7 +588,7 @@ export function SupabaseBillingView() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         showToast('success', 'Billing details & GSTIN saved cleanly.');
-        await fetchBillingData();
+        await fetchBillingData(undefined, true);
       } else {
         showToast('error', data.error || 'Unable to save billing profile');
       }

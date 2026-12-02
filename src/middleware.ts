@@ -9,7 +9,7 @@ function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse
   res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.headers.set(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data: https:; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.openai.com https://api.razorpay.com https://lumberjack.razorpay.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data: https:; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.openai.com https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   );
   if (pathname.startsWith('/api/')) {
     res.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');

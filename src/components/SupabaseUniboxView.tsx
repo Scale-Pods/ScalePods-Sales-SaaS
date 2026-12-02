@@ -283,6 +283,30 @@ export function SupabaseUniboxView({
   const [isPolishing, setIsPolishing] = useState(false);
   const [isPolishMenuOpen, setIsPolishMenuOpen] = useState(false);
   const [isSendingReply, setIsSendingReply] = useState(false);
+  const replySendLockRef = useRef(false);
+
+  // Persist unsaved Unibox reply draft across navigation or expired-session re-auth
+  useEffect(() => {
+    if (!selectedThreadKey) return;
+    try {
+      const saved = sessionStorage.getItem(`scalepods_unibox_draft_${selectedThreadKey}`);
+      if (saved !== null) {
+        setReplyBody(saved);
+      }
+    } catch {}
+  }, [selectedThreadKey]);
+
+  useEffect(() => {
+    if (!selectedThreadKey) return;
+    try {
+      const storageKey = `scalepods_unibox_draft_${selectedThreadKey}`;
+      if (replyBody) {
+        sessionStorage.setItem(storageKey, replyBody);
+      } else {
+        sessionStorage.removeItem(storageKey);
+      }
+    } catch {}
+  }, [selectedThreadKey, replyBody]);
   const [replyNotification, setReplyNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [replyCollision, setReplyCollision] = useState<{
     message: string;
@@ -622,7 +646,7 @@ export function SupabaseUniboxView({
       const res = await fetch('/api/sync/replies', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
-        await fetchThreads();
+        await fetchThreads(undefined, true);
         if (selectedThreadKey) {
           await fetchThreadDetail(selectedThreadKey);
         }
@@ -792,7 +816,8 @@ export function SupabaseUniboxView({
 
   // 6. Send reply from Unibox (with optimistic concurrency / Reply Collision Guard)
   const handleSendReply = async (forceSend = false) => {
-    if (!selectedThreadKey || !replyBody.trim()) return;
+    if (!selectedThreadKey || !replyBody.trim() || replySendLockRef.current) return;
+    replySendLockRef.current = true;
 
     try {
       setIsSendingReply(true);
@@ -827,6 +852,9 @@ export function SupabaseUniboxView({
       }
 
       if (data.success) {
+        try {
+          sessionStorage.removeItem(`scalepods_unibox_draft_${selectedThreadKey}`);
+        } catch {}
         setReplyBody('');
         setOriginalUserDraft(null);
         setReplyCollision(null);
@@ -845,6 +873,7 @@ export function SupabaseUniboxView({
     } catch (err: any) {
       setReplyNotification({ type: 'error', message: err.message || 'Error dispatching reply' });
     } finally {
+      replySendLockRef.current = false;
       setIsSendingReply(false);
     }
   };
@@ -964,7 +993,7 @@ export function SupabaseUniboxView({
               ? `Triaged ${data.triaged} campaign thread(s) with gemini-decision-1.`
               : data.message || 'All campaign replies are already triaged.',
         });
-        fetchThreads();
+        fetchThreads(undefined, true);
       } else {
         setReplyNotification({ type: 'error', message: data.error || 'Batch triage failed' });
       }
@@ -1577,7 +1606,7 @@ export function SupabaseUniboxView({
                                 }
                               : prev
                           );
-                          fetchThreads();
+                          fetchThreads(undefined, true);
                         }
                       }}
                       options={[

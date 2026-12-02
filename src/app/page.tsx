@@ -185,6 +185,37 @@ function DashboardContent() {
   const [auditTableReady, setAuditTableReady] = useState(true);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  // Detect expired Supabase session (HTTP 401 with error === 'Unauthorized') without discarding unsaved form/modal state
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await origFetch(input, init);
+      try {
+        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const isInternalApi =
+          urlStr.startsWith('/api/') ||
+          urlStr.startsWith(`${window.location.origin}/api/`);
+        if (
+          res.status === 401 &&
+          isInternalApi &&
+          !urlStr.includes('/api/email-accounts/connect')
+        ) {
+          const cloned = res.clone();
+          const data = await cloned.json().catch(() => null);
+          if (data?.error === 'Unauthorized') {
+            setSessionExpired(true);
+          }
+        }
+      } catch {}
+      return res;
+    };
+    return () => {
+      window.fetch = origFetch;
+    };
+  }, []);
   const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
   const [isAiStreaming, setIsAiStreaming] = useState(false);
   const [sidebarPinned, setSidebarPinned] = useState(false);
@@ -951,6 +982,44 @@ function DashboardContent() {
             </button>
           </div>
         </header>
+
+        {/* Expired Session Recovery Banner (z-[70] floats above open z-50 modals so Sign In Again stays clickable without discarding drafts) */}
+        {sessionExpired && (
+          <div className="fixed top-3 inset-x-0 z-[70] px-4 sm:px-6 pointer-events-none">
+            <div
+              role="alert"
+              data-testid="session-expired-banner"
+              className="pointer-events-auto max-w-4xl mx-auto p-3 rounded-xl border bg-amber-950/95 backdrop-blur-md border-amber-500/50 text-amber-100 shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
+            >
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="h-4 w-4 text-amber-400 shrink-0" />
+                <span>
+                  Your session expired. Your unsaved form drafts are safely preserved — sign in again to continue.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const current = `${window.location.pathname}${window.location.search}`;
+                    window.location.href = `/login?expired=1&returnTo=${encodeURIComponent(current)}`;
+                  }}
+                  className="px-3 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold transition-colors"
+                >
+                  Sign In Again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSessionExpired(false)}
+                  className="p-1 rounded text-amber-300/70 hover:text-white transition-colors"
+                  aria-label="Dismiss session warning"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Floating Toast Notification */}
         {notification && (

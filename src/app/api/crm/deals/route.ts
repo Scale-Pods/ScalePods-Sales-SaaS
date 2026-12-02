@@ -314,42 +314,107 @@ export async function POST(request: NextRequest) {
       ? Math.max(0, Math.round(rawValueDollars * 100))
       : 0;
 
-    const { data: deal, error: insErr } = await admin
-      .from('crm_deals')
-      .insert({
-        workspace_id: workspace.id,
-        lead_id: body.lead_id || null,
-        campaign_lead_id: body.campaign_lead_id || null,
-        thread_key: body.thread_key || null,
-        title: title.slice(0, 180),
-        company: body.company ? String(body.company).trim() : null,
-        contact_name: body.contact_name ? String(body.contact_name).trim() : null,
-        contact_email: body.contact_email ? String(body.contact_email).trim().toLowerCase() : null,
-        stage,
-        value_cents: valueCents,
-        expected_close_date: body.expected_close_date || null,
-        owner_user_id: body.owner_user_id || user.id,
-        notes: typeof body.notes === 'string' ? body.notes : null,
-      })
-      .select()
-      .single();
+    const normalizedTitle = title.slice(0, 180);
+    const contactEmailNormalized = body.contact_email
+      ? String(body.contact_email).trim().toLowerCase()
+      : null;
 
-    if (insErr || !deal) {
+    // Coalesce concurrent double-click submissions + 5-second sequential deduplication guard
+    const inflightKey = `${workspace.id}:${normalizedTitle}:${contactEmailNormalized || ''}:${stage}:${valueCents}`;
+    const inflightMap: Map<string, Promise<{ deal: any; error?: string }>> =
+      ((globalThis as any).__scalepods_deal_create_inflight__ ||= new Map());
+
+    const existingPromise = inflightMap.get(inflightKey);
+    if (existingPromise) {
+      const sharedResult = await existingPromise;
+      if (sharedResult.deal) {
+        return NextResponse.json(
+          { success: true, deal: sharedResult.deal, deduplicated: true },
+          { status: 200 }
+        );
+      }
       return NextResponse.json(
-        { success: false, error: insErr?.message || 'Failed to create deal' },
+        { success: false, error: sharedResult.error || 'Failed to create deal' },
         { status: 500 }
       );
     }
 
-    await admin.from('crm_activities').insert({
-      workspace_id: workspace.id,
-      deal_id: deal.id,
-      actor_user_id: user.id,
-      activity_type: 'deal_created',
-      summary: `Created deal "${deal.title}" in stage "${deal.stage}"`,
-    });
+    const createTask = (async (): Promise<{ deal: any; error?: string; deduplicated?: boolean }> => {
+      const fiveSecondsAgoIso = new Date(Date.now() - 5000).toISOString();
+      let dupQuery = admin
+        .from('crm_deals')
+        .select('*')
+        .eq('workspace_id', workspace.id)
+        .eq('title', normalizedTitle)
+        .eq('stage', stage)
+        .eq('value_cents', valueCents)
+        .gte('created_at', fiveSecondsAgoIso)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      dupQuery = contactEmailNormalized
+        ? dupQuery.eq('contact_email', contactEmailNormalized)
+        : dupQuery.is('contact_email', null);
 
-    return NextResponse.json({ success: true, deal }, { status: 201 });
+      const { data: recentDuplicate } = await dupQuery.maybeSingle();
+      if (recentDuplicate) {
+        return { deal: recentDuplicate, deduplicated: true };
+      }
+
+      const { data: deal, error: insErr } = await admin
+        .from('crm_deals')
+        .insert({
+          workspace_id: workspace.id,
+          lead_id: body.lead_id || null,
+          campaign_lead_id: body.campaign_lead_id || null,
+          thread_key: body.thread_key || null,
+          title: normalizedTitle,
+          company: body.company ? String(body.company).trim() : null,
+          contact_name: body.contact_name ? String(body.contact_name).trim() : null,
+          contact_email: contactEmailNormalized,
+          stage,
+          value_cents: valueCents,
+          expected_close_date: body.expected_close_date || null,
+          owner_user_id: body.owner_user_id || user.id,
+          notes: typeof body.notes === 'string' ? body.notes : null,
+        })
+        .select()
+        .single();
+
+      if (insErr || !deal) {
+        return { deal: null, error: insErr?.message || 'Failed to create deal' };
+      }
+
+      await admin.from('crm_activities').insert({
+        workspace_id: workspace.id,
+        deal_id: deal.id,
+        actor_user_id: user.id,
+        activity_type: 'deal_created',
+        summary: `Created deal "${deal.title}" in stage "${deal.stage}"`,
+      });
+
+      return { deal, deduplicated: false };
+    })();
+
+    inflightMap.set(inflightKey, createTask);
+    try {
+      const result = await createTask;
+      if (!result.deal) {
+        return NextResponse.json(
+          { success: false, error: result.error || 'Failed to create deal' },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json(
+        {
+          success: true,
+          deal: result.deal,
+          ...(result.deduplicated ? { deduplicated: true } : {}),
+        },
+        { status: result.deduplicated ? 200 : 201 }
+      );
+    } finally {
+      inflightMap.delete(inflightKey);
+    }
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;

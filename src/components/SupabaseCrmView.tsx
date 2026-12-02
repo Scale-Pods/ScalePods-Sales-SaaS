@@ -155,6 +155,49 @@ export function SupabaseCrmView() {
   const [newValueDollars, setNewValueDollars] = useState('2500');
   const [newCloseDate, setNewCloseDate] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const createLockRef = React.useRef(false);
+
+  const CRM_DEAL_DRAFT_KEY = 'scalepods_crm_deal_draft_v1';
+
+  // Restore unsaved New Deal modal draft on mount (e.g. after expired session re-login)
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(CRM_DEAL_DRAFT_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved && saved.open && (saved.title || saved.company || saved.contactName || saved.contactEmail)) {
+        setNewModalOpen(true);
+        if (typeof saved.title === 'string') setNewTitle(saved.title);
+        if (typeof saved.company === 'string') setNewCompany(saved.company);
+        if (typeof saved.contactName === 'string') setNewContactName(saved.contactName);
+        if (typeof saved.contactEmail === 'string') setNewContactEmail(saved.contactEmail);
+        if (typeof saved.stage === 'string') setNewStage(saved.stage);
+        if (typeof saved.valueDollars === 'string') setNewValueDollars(saved.valueDollars);
+        if (typeof saved.closeDate === 'string') setNewCloseDate(saved.closeDate);
+      }
+    } catch {}
+  }, []);
+
+  // Keep New Deal modal draft synced to sessionStorage while open
+  useEffect(() => {
+    try {
+      if (newModalOpen) {
+        sessionStorage.setItem(
+          CRM_DEAL_DRAFT_KEY,
+          JSON.stringify({
+            open: true,
+            title: newTitle,
+            company: newCompany,
+            contactName: newContactName,
+            contactEmail: newContactEmail,
+            stage: newStage,
+            valueDollars: newValueDollars,
+            closeDate: newCloseDate,
+          })
+        );
+      }
+    } catch {}
+  }, [newModalOpen, newTitle, newCompany, newContactName, newContactEmail, newStage, newValueDollars, newCloseDate]);
 
   // 360 Lead & Deal Modal
   const [activeDealId, setActiveDealId] = useState<string | null>(null);
@@ -189,6 +232,9 @@ export function SupabaseCrmView() {
       if (sortBy !== 'newest') params.set('sort', sortBy);
 
       const url = `/api/crm/deals?${params.toString()}`;
+      if (force) {
+        invalidateClientCache('/api/crm/deals');
+      }
       const data = await cachedFetchJson<any>(url, { ttlMs: 20_000, signal, force });
       if (data?.code === 'FEATURE_NOT_IN_PLAN') {
         setFeatureBlockedPlan(String(data.current_plan || 'Free'));
@@ -280,7 +326,7 @@ export function SupabaseCrmView() {
       });
       const data = await res.json();
       if (res.ok && data.success && data.deal?.id) {
-        fetchDeals();
+        fetchDeals(undefined, true);
         loadDealDetail(data.deal.id);
       }
     } catch {
@@ -307,7 +353,7 @@ export function SupabaseCrmView() {
         showToast('error', data.error || 'Failed to update stage');
         return;
       }
-      fetchDeals();
+      fetchDeals(undefined, true);
       if (activeDealId === dealId) {
         loadDealDetail(dealId);
       }
@@ -333,7 +379,7 @@ export function SupabaseCrmView() {
             ? `Imported ${data.imported} qualified lead(s) into CRM pipeline.`
             : data.message || 'Pipeline is already up to date.'
         );
-        fetchDeals();
+        fetchDeals(undefined, true);
       } else {
         showToast('error', data.error || 'Failed syncing qualified leads');
       }
@@ -346,7 +392,8 @@ export function SupabaseCrmView() {
 
   const handleCreateDeal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
+    if (!newTitle.trim() || createLockRef.current) return;
+    createLockRef.current = true;
     setIsCreating(true);
     try {
       const res = await fetch('/api/crm/deals', {
@@ -364,6 +411,9 @@ export function SupabaseCrmView() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        try {
+          sessionStorage.removeItem(CRM_DEAL_DRAFT_KEY);
+        } catch {}
         setNewModalOpen(false);
         setNewTitle('');
         setNewCompany('');
@@ -372,13 +422,14 @@ export function SupabaseCrmView() {
         setNewValueDollars('2500');
         setNewCloseDate('');
         showToast('success', 'Deal created');
-        fetchDeals();
+        fetchDeals(undefined, true);
       } else {
         showToast('error', data.error || 'Failed to create deal');
       }
     } catch {
       showToast('error', 'Network error creating deal');
     } finally {
+      createLockRef.current = false;
       setIsCreating(false);
     }
   };
@@ -400,7 +451,7 @@ export function SupabaseCrmView() {
       if (res.ok && data.success) {
         showToast('success', 'Deal details saved');
         loadDealDetail(activeDeal.id);
-        fetchDeals();
+        fetchDeals(undefined, true);
       }
     } finally {
       setSavingDetail(false);
@@ -445,7 +496,7 @@ export function SupabaseCrmView() {
         setNewTaskTitle('');
         setNewTaskDue('');
         loadDealDetail(activeDeal.id);
-        fetchDeals();
+        fetchDeals(undefined, true);
       }
     } finally {
       setSavingDetail(false);
@@ -477,7 +528,7 @@ export function SupabaseCrmView() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        fetchDeals();
+        fetchDeals(undefined, true);
       } else {
         setAllTasks(prevTasks);
         setDealTasks(prevDealTasks);
@@ -500,7 +551,7 @@ export function SupabaseCrmView() {
       setActiveDealId(null);
       setActiveDeal(null);
       showToast('success', 'Deal removed');
-      fetchDeals();
+      fetchDeals(undefined, true);
     } else {
       showToast('error', data.error || 'Failed to delete deal');
     }
@@ -980,7 +1031,12 @@ export function SupabaseCrmView() {
               <h3 className="text-sm font-semibold text-white">Create New CRM Deal</h3>
               <button
                 type="button"
-                onClick={() => setNewModalOpen(false)}
+                onClick={() => {
+                  try {
+                    sessionStorage.removeItem(CRM_DEAL_DRAFT_KEY);
+                  } catch {}
+                  setNewModalOpen(false);
+                }}
                 className="text-zinc-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -1068,7 +1124,12 @@ export function SupabaseCrmView() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setNewModalOpen(false)}
+                onClick={() => {
+                  try {
+                    sessionStorage.removeItem(CRM_DEAL_DRAFT_KEY);
+                  } catch {}
+                  setNewModalOpen(false);
+                }}
                 className="px-3 py-1.5 rounded-lg border border-white/[0.1] text-xs text-zinc-300"
               >
                 Cancel

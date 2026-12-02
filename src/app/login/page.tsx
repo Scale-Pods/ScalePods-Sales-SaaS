@@ -16,6 +16,21 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [returnToPath, setReturnToPath] = useState<string>('/');
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
+
+  React.useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('expired') === '1') {
+        setSessionExpiredNotice(true);
+      }
+      const rawReturnTo = params.get('returnTo') || '/';
+      if (rawReturnTo.startsWith('/') && !rawReturnTo.startsWith('//')) {
+        setReturnToPath(rawReturnTo);
+      }
+    } catch {}
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,7 +58,7 @@ export default function LoginPage() {
 
         // If email confirmation is disabled or session returned immediately
         if (data.session) {
-          router.push('/');
+          router.push(returnToPath);
           router.refresh();
         } else {
           setSuccessMsg(
@@ -62,7 +77,7 @@ export default function LoginPage() {
         }
 
         if (data.session) {
-          router.push('/');
+          router.push(returnToPath);
           router.refresh();
         }
       }
@@ -122,6 +137,13 @@ export default function LoginPage() {
               Create Account
             </button>
           </div>
+
+          {sessionExpiredNotice && !errorMsg && (
+            <div className="mb-4 p-3 rounded-lg bg-amber-950/40 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+              <span>Your session expired. Sign in to resume where you left off with your saved drafts.</span>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="mb-4 p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2">
