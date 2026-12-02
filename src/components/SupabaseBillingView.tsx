@@ -18,12 +18,13 @@ import {
   ArrowRight,
   ExternalLink,
   X,
-  Lock,
   CheckCircle2,
   XCircle,
   Minus,
 } from 'lucide-react';
-import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton } from '@/components/ui';
+import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton, PlanFeatureGateCard } from '@/components/ui';
+import { cachedFetchJson, invalidateClientCache } from '@/lib/client-cache';
+export { PlanFeatureGateCard };
 
 declare global {
   interface Window {
@@ -285,24 +286,20 @@ export function SupabaseBillingView() {
     }, 5500);
   };
 
-  const fetchBillingData = useCallback(async () => {
+  const fetchBillingData = useCallback(async (signal?: AbortSignal, force = false) => {
     try {
       setLoading(true);
-      const [entRes, profRes] = await Promise.all([
-        fetch('/api/billing/entitlements'),
-        fetch('/api/razorpay/billing-profile'),
-      ]);
       const [entData, profData] = await Promise.all([
-        entRes.json().catch(() => ({})),
-        profRes.json().catch(() => ({})),
+        cachedFetchJson('/api/billing/entitlements', { ttlMs: 30_000, signal, force }),
+        cachedFetchJson('/api/razorpay/billing-profile', { ttlMs: 30_000, signal, force }),
       ]);
 
-      if (entData.success) {
+      if (entData?.success) {
         setEntitlements(entData.entitlements);
         setPlans(entData.plans || []);
         setIsOwner(Boolean(entData.is_owner));
       }
-      if (profData.success) {
+      if (profData?.success) {
         if (profData.billing_profile) {
           setBillingProfile({
             legal_name: profData.billing_profile.legal_name || '',
@@ -316,16 +313,18 @@ export function SupabaseBillingView() {
         }
         setInvoices(Array.isArray(profData.invoices) ? profData.invoices : []);
       }
-    } catch {
-      // ignore initial load hiccup
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchBillingData();
+    const controller = new AbortController();
+    fetchBillingData(controller.signal);
     loadRazorpayCheckoutScript();
+    return () => controller.abort();
   }, [fetchBillingData]);
 
   const handleSyncAndRefresh = async () => {
@@ -343,7 +342,9 @@ export function SupabaseBillingView() {
     } catch {
       showToast('error', 'Unable to sync subscription status right now.');
     } finally {
-      await fetchBillingData();
+      invalidateClientCache('/api/billing/');
+      invalidateClientCache('/api/razorpay/');
+      await fetchBillingData(undefined, true);
       setSyncing(false);
     }
   };
@@ -1499,34 +1500,6 @@ function UsageBar({ label, used, max }: { label: string; used: number; max: numb
           style={{ width: isUnlimited ? '12%' : `${pct}%` }}
         />
       </div>
-    </div>
-  );
-}
-
-export function PlanFeatureGateCard({
-  featureName,
-  currentPlanName,
-}: {
-  featureName: string;
-  currentPlanName?: string;
-}) {
-  return (
-    <div className="max-w-lg mx-auto my-10 p-6 rounded-2xl bg-[#101013] border border-indigo-500/30 text-center space-y-3">
-      <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center mx-auto">
-        <Lock className="w-5 h-5 text-indigo-300" />
-      </div>
-      <h3 className="text-sm font-semibold text-white">{featureName} Requires Pro or Enterprise</h3>
-      <p className="text-xs text-zinc-400">
-        Your workspace is currently on the <strong className="text-zinc-200">{currentPlanName || 'Free'}</strong> plan.
-        Upgrade in <strong className="text-zinc-200">Settings &rarr; Billing &amp; Plans</strong> to unlock this capability.
-      </p>
-      <a
-        href="/?tab=settings&section=billing"
-        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white"
-      >
-        <Rocket className="w-3.5 h-3.5" />
-        <span>View Plans &amp; Upgrade</span>
-      </a>
     </div>
   );
 }

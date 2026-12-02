@@ -1,20 +1,42 @@
-import { NextResponse } from 'next/server';
+import crypto from 'node:crypto';
+import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 /**
- * Unauthenticated healthcheck endpoint for uptime monitors and load balancers.
- * Never exposes secrets, PII, or stack traces.
+ * Unauthenticated deep healthcheck endpoint for uptime monitors & load balancers.
+ * Verifies DB connectivity, latency, and required env presence (boolean flags only; zero secrets).
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const correlationId = request.headers.get('x-correlation-id') || crypto.randomUUID();
+  const startedAt = Date.now();
+
   let dbConnected = false;
+  let dbLatencyMs: number | null = null;
   let workerLastSeenAt: string | null = null;
 
+  const envChecks = {
+    supabase_url: Boolean((process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '').trim()),
+    supabase_service_key: Boolean(
+      (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim()
+    ),
+    encryption_key: Boolean((process.env.ENCRYPTION_KEY || '').trim()),
+    cron_secret: Boolean((process.env.CRON_SECRET || '').trim()),
+    razorpay_configured: Boolean(
+      (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim() &&
+        (process.env.RAZORPAY_KEY_SECRET || '').trim() &&
+        (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim()
+    ),
+  };
+
   try {
+    const dbStart = Date.now();
     const admin = createAdminClient();
     const { error: pingErr } = await admin.from('workspaces').select('id').limit(1);
+    dbLatencyMs = Date.now() - dbStart;
     dbConnected = !pingErr;
 
     if (dbConnected) {
@@ -41,15 +63,37 @@ export async function GET() {
     dbConnected = false;
   }
 
-  const status = dbConnected ? 'ok' : 'degraded';
+  const coreHealthy =
+    dbConnected && envChecks.supabase_url && envChecks.supabase_service_key && envChecks.encryption_key;
+  const status = coreHealthy ? 'ok' : 'degraded';
+
+  if (!coreHealthy) {
+    logger.error({
+      service: 'health',
+      action: 'healthcheck_degraded',
+      correlation_id: correlationId,
+      duration_ms: Date.now() - startedAt,
+      db_connected: dbConnected,
+      env_checks: envChecks,
+    });
+  }
 
   return NextResponse.json(
     {
       status,
+      correlation_id: correlationId,
       db: dbConnected ? 'connected' : 'disconnected',
+      db_latency_ms: dbLatencyMs,
       worker_last_seen_at: workerLastSeenAt,
+      checks: {
+        database: dbConnected,
+        env: envChecks,
+      },
       uptime_seconds: Math.floor(process.uptime()),
     },
-    { status: dbConnected ? 200 : 503 }
+    {
+      status: coreHealthy ? 200 : 503,
+      headers: { 'x-correlation-id': correlationId },
+    }
   );
 }

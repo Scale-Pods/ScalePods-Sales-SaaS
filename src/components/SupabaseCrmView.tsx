@@ -28,8 +28,8 @@ import {
   Send,
 } from 'lucide-react';
 
-import { PlanFeatureGateCard } from '@/components/SupabaseBillingView';
-import { ConfirmDialog, CardGridSkeleton, TableSkeleton } from '@/components/ui';
+import { ConfirmDialog, CardGridSkeleton, TableSkeleton, PlanFeatureGateCard } from '@/components/ui';
+import { cachedFetchJson, invalidateClientCache } from '@/lib/client-cache';
 
 interface CrmDeal {
   id: string;
@@ -179,7 +179,7 @@ export function SupabaseCrmView() {
     setTimeout(() => setToast(null), 4000);
   };
 
-  const fetchDeals = useCallback(async () => {
+  const fetchDeals = useCallback(async (signal?: AbortSignal, force = false) => {
     try {
       setLoading(true);
       const params = new URLSearchParams();
@@ -188,9 +188,9 @@ export function SupabaseCrmView() {
       if (stageFilter !== 'all') params.set('stage', stageFilter);
       if (sortBy !== 'newest') params.set('sort', sortBy);
 
-      const res = await fetch(`/api/crm/deals?${params.toString()}`);
-      const data = await res.json();
-      if (res.status === 403 && data.code === 'FEATURE_NOT_IN_PLAN') {
+      const url = `/api/crm/deals?${params.toString()}`;
+      const data = await cachedFetchJson<any>(url, { ttlMs: 20_000, signal, force });
+      if (data?.code === 'FEATURE_NOT_IN_PLAN') {
         setFeatureBlockedPlan(String(data.current_plan || 'Free'));
         return;
       }
@@ -201,7 +201,8 @@ export function SupabaseCrmView() {
         setCrmLeads(data.crm_leads || []);
         if (data.summary) setSummary(data.summary);
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
       console.error('Failed loading CRM deals:', err);
     } finally {
       setLoading(false);
@@ -209,10 +210,14 @@ export function SupabaseCrmView() {
   }, [search, stageFilter, sortBy]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const t = setTimeout(() => {
-      fetchDeals();
+      fetchDeals(controller.signal);
     }, search.trim() ? 300 : 0);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [fetchDeals, search]);
 
   const loadDealDetail = useCallback(async (dealId: string) => {

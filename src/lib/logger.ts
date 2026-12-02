@@ -46,6 +46,7 @@ export function redactLogValue(value: unknown, depth: number = 0): unknown {
 export interface LogEntryInput {
   service: string;
   action: string;
+  correlation_id?: string | null;
   workspace_id?: string | null;
   request_id?: string | null;
   duration_ms?: number | null;
@@ -54,13 +55,24 @@ export interface LogEntryInput {
 }
 
 function emit(level: LogLevel, entry: LogEntryInput): string {
-  const { service, action, workspace_id, request_id, duration_ms, error_code, ...rest } = entry;
+  const {
+    service,
+    action,
+    correlation_id,
+    workspace_id,
+    request_id,
+    duration_ms,
+    error_code,
+    ...rest
+  } = entry;
   const safeRest = redactLogValue(rest) as Record<string, unknown>;
+  const resolvedCorrelation = correlation_id ?? request_id;
   const record: Record<string, unknown> = {
     timestamp: new Date().toISOString(),
     level,
     service,
     action,
+    ...(resolvedCorrelation !== undefined ? { correlation_id: resolvedCorrelation } : {}),
     ...(workspace_id !== undefined ? { workspace_id } : {}),
     ...(request_id !== undefined ? { request_id } : {}),
     ...(duration_ms !== undefined ? { duration_ms } : {}),

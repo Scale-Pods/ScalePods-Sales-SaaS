@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { runDispatchPass } from '@/lib/supabase-dispatch';
 import { runSupabaseReplySync } from '@/lib/supabase-reply-sync';
 import { runStoragePruning } from '@/lib/data-pruning';
+import { logger } from '@/lib/logger';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,6 +13,7 @@ export const maxDuration = 300;
 const GLOBAL_TICK_LOCK_KEY = 'scalepods_global_tick';
 const DAILY_PRUNE_LOCK_KEY = 'scalepods_daily_prune';
 const SOFT_BUDGET_MS = 45_000;
+const SYNC_SOFT_BUDGET_MS = 20_000;
 
 function verifyCronSecret(authHeader: string | null, expectedSecret: string): boolean {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -27,16 +29,25 @@ function verifyCronSecret(authHeader: string | null, expectedSecret: string): bo
 }
 
 async function handleCronTick(request: NextRequest) {
+  const correlationId = request.headers.get('x-correlation-id') || crypto.randomUUID();
   const expectedSecret = (process.env.CRON_SECRET || '').trim();
   if (!expectedSecret) {
     return NextResponse.json(
-      { ok: false, error: 'CRON_SECRET is not configured on server' },
-      { status: 503 }
+      { ok: false, correlation_id: correlationId, error: 'CRON_SECRET is not configured on server' },
+      { status: 503, headers: { 'x-correlation-id': correlationId } }
     );
   }
 
   if (!verifyCronSecret(request.headers.get('authorization'), expectedSecret)) {
-    return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    logger.warn({
+      service: 'cron_tick',
+      action: 'unauthorized',
+      correlation_id: correlationId,
+    });
+    return NextResponse.json(
+      { ok: false, correlation_id: correlationId, error: 'Unauthorized' },
+      { status: 401, headers: { 'x-correlation-id': correlationId } }
+    );
   }
 
   const startedAt = Date.now();
@@ -50,49 +61,87 @@ async function handleCronTick(request: NextRequest) {
     });
 
     if (lockErr) {
+      logger.error({
+        service: 'cron_tick',
+        action: 'lock_error',
+        correlation_id: correlationId,
+        error_code: lockErr.code || 'LOCK_ERR',
+        message: lockErr.message,
+      });
       return NextResponse.json(
-        { ok: false, error: `Lock acquisition failed: ${lockErr.message}` },
-        { status: 500 }
+        { ok: false, correlation_id: correlationId, error: `Lock acquisition failed: ${lockErr.message}` },
+        { status: 500, headers: { 'x-correlation-id': correlationId } }
       );
     }
 
     lockAcquired = Boolean(acquired);
     if (!lockAcquired) {
-      return NextResponse.json({
-        ok: true,
-        skipped: true,
-        reason: 'lock_held',
+      logger.info({
+        service: 'cron_tick',
+        action: 'lock_skipped',
+        correlation_id: correlationId,
         duration_ms: Date.now() - startedAt,
       });
+      return NextResponse.json(
+        {
+          ok: true,
+          correlation_id: correlationId,
+          skipped: true,
+          reason: 'lock_held',
+          duration_ms: Date.now() - startedAt,
+        },
+        { headers: { 'x-correlation-id': correlationId } }
+      );
     }
+
+    logger.info({
+      service: 'cron_tick',
+      action: 'tick_started',
+      correlation_id: correlationId,
+    });
 
     let syncResult: any = null;
     let dispatchResult: any = null;
     let pruned: any = null;
 
-    // 1. Reply Sync first (bounded to 25s so dispatch always has budget inside 45s)
+    // 1. Reply Sync first (bounded to 20s so dispatch ALWAYS retains >=25s inside the 45s budget)
     try {
       let syncTimer: ReturnType<typeof setTimeout> | undefined;
       syncResult = await Promise.race([
-        runSupabaseReplySync({ perAccountTimeoutMs: 15_000, concurrency: 3 }),
+        runSupabaseReplySync({ perAccountTimeoutMs: 12_000, concurrency: 4 }),
         new Promise((resolve) => {
           syncTimer = setTimeout(
-            () => resolve({ partial: true, reason: 'sync_soft_budget_25s' }),
-            25_000
+            () => resolve({ partial: true, reason: 'sync_soft_budget_20s' }),
+            SYNC_SOFT_BUDGET_MS
           );
         }),
       ]).finally(() => {
         if (syncTimer) clearTimeout(syncTimer);
       });
     } catch (syncErr: any) {
+      logger.error({
+        service: 'cron_tick',
+        action: 'reply_sync_error',
+        correlation_id: correlationId,
+        message: syncErr?.message || 'reply_sync_error',
+      });
       syncResult = { error: syncErr?.message || 'reply_sync_error' };
     }
 
-    // 2. Dispatch pass (respecting 45s soft budget)
-    if (Date.now() - startedAt < SOFT_BUDGET_MS) {
+    // 2. Dispatch pass (respecting overall soft deadline with per-campaign isolation)
+    if (Date.now() - startedAt < SOFT_BUDGET_MS - 2_000) {
       try {
-        dispatchResult = await runDispatchPass();
+        dispatchResult = await runDispatchPass(undefined, {
+          deadlineMs: startedAt + SOFT_BUDGET_MS,
+          correlationId,
+        });
       } catch (dispErr: any) {
+        logger.error({
+          service: 'cron_tick',
+          action: 'dispatch_error',
+          correlation_id: correlationId,
+          message: dispErr?.message || 'dispatch_error',
+        });
         dispatchResult = { error: dispErr?.message || 'dispatch_error' };
       }
     } else {
@@ -114,13 +163,28 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      ok: true,
-      duration_ms: Date.now() - startedAt,
-      dispatch: dispatchResult,
-      sync: syncResult,
-      pruned,
+    const durationMs = Date.now() - startedAt;
+    logger.info({
+      service: 'cron_tick',
+      action: 'tick_completed',
+      correlation_id: correlationId,
+      duration_ms: durationMs,
+      sent: dispatchResult?.sent ?? 0,
+      skipped: dispatchResult?.skipped ?? 0,
+      failed: dispatchResult?.failed ?? 0,
     });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        correlation_id: correlationId,
+        duration_ms: durationMs,
+        dispatch: dispatchResult,
+        sync: syncResult,
+        pruned,
+      },
+      { headers: { 'x-correlation-id': correlationId } }
+    );
   } finally {
     if (lockAcquired) {
       try {

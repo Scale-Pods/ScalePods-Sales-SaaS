@@ -243,6 +243,8 @@ export interface DispatchDryRunContext {
 
 export interface RunDispatchPassOptions {
   nowOverride?: Date;
+  deadlineMs?: number;
+  correlationId?: string;
   oauthClientOverride?: any;
   dryRunTransport?: (
     ctx: DispatchDryRunContext
@@ -362,8 +364,26 @@ export async function runDispatchPass(
       return result;
     }
 
-    // 3. Process each active campaign
+    // 3. Process each active campaign independently so one workspace/campaign error cannot halt others
     for (const campaign of campaigns) {
+      if (options?.deadlineMs && Date.now() >= options.deadlineMs - 2_000) {
+        logger.warn({
+          service: 'dispatch',
+          action: 'deadline_reached',
+          correlation_id: options.correlationId || null,
+          workspace_id: campaign.workspace_id,
+          campaign_id: campaign.id,
+        });
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'deferred_deadline_headroom',
+          reason: 'Stopped cleanly before cron function deadline',
+        });
+        break;
+      }
+
+      try {
       // Pre-dispatch Bounce Guard check
       try {
         const bounceCheck = await evaluateAndEnforceCampaignBounceGuard(campaign.id);
@@ -1290,6 +1310,20 @@ export async function runDispatchPass(
           }
 
           if (category === 'transient') {
+            // Immediate per-tick inbox backoff on 429 / throttling so next leads fail over to healthy inboxes
+            const errText = `${sendErr?.status || ''} ${sendErr?.responseCode || ''} ${cleanErrMsg}`;
+            if (/\b429\b|rate.?limit|too many requests|quota exceeded/i.test(errText)) {
+              selectedAccount.emails_sent_today = 999999;
+              logger.warn({
+                service: 'dispatch',
+                action: 'inbox_429_throttled_for_tick',
+                correlation_id: options?.correlationId || null,
+                workspace_id: campaign.workspace_id,
+                campaign_id: campaign.id,
+                account_id: selectedAccount.id,
+              });
+            }
+
             const nextRetryCount = (claimedLead.retry_count || 0) + 1;
             const schedCfg: CampaignScheduleConfig = {
               timezone: campaign.timezone || 'Asia/Kolkata',
@@ -1409,6 +1443,23 @@ export async function runDispatchPass(
             reason: cleanErrMsg || 'Email delivery transport failed',
           });
         }
+      }
+      } catch (campErr: any) {
+        logger.error({
+          service: 'dispatch',
+          action: 'campaign_isolated_failure',
+          correlation_id: options?.correlationId || null,
+          workspace_id: campaign.workspace_id,
+          campaign_id: campaign.id,
+          message: sanitizeTransportError(campErr),
+        });
+        result.failed++;
+        result.details.push({
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          action: 'campaign_error_isolated',
+          reason: sanitizeTransportError(campErr),
+        });
       }
     }
 

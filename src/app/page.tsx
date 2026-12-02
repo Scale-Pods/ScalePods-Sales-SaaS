@@ -3,30 +3,67 @@
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
-import { SupabaseEmailAccountsView } from '@/components/SupabaseEmailAccountsView';
-import { SupabaseCampaignsView } from '@/components/SupabaseCampaignsView';
-import { SupabaseUniboxView } from '@/components/SupabaseUniboxView';
-import { SupabaseCrmView } from '@/components/SupabaseCrmView';
-import SupabaseAiSettingsView from '@/components/SupabaseAiSettingsView';
 import { SecurityAuditLog } from '@/components/ActivityLog';
-import { AccountSecurityModal } from '@/components/AccountSecurityModal';
-import { SupabaseLeadsCrmView } from '@/components/SupabaseLeadsCrmView';
-import { SettingsSection } from '@/components/SupabaseSettingsHub';
 import type { VerificationJobRecord } from '@/components/VerificationResultsModal';
 import { DraggableAiLauncher } from '@/components/DraggableAiLauncher';
 import type { ActiveCampaignSummary } from '@/lib/ai-ops-agent';
+import type { SettingsSection } from '@/components/SupabaseSettingsHub';
 import {
   ScalePodsSignalRadar,
   ScalePodsCheckDraw,
   ScalePodsVerificationSweep,
 } from '@/components/ui/animations';
-import { TabErrorBoundary, KpiRowSkeleton, TableSkeleton } from '@/components/ui';
+import {
+  TabErrorBoundary,
+  KpiRowSkeleton,
+  TableSkeleton,
+  SplitPaneSkeleton,
+  CardGridSkeleton,
+} from '@/components/ui';
+import { cachedFetchJson } from '@/lib/client-cache';
 
 const DynamicSkeleton = () => (
   <div className="space-y-4">
     <KpiRowSkeleton count={4} />
     <TableSkeleton rows={5} cols={4} />
   </div>
+);
+
+const DynamicSplitSkeleton = () => <SplitPaneSkeleton />;
+const DynamicCardsSkeleton = () => (
+  <div className="space-y-4">
+    <KpiRowSkeleton count={4} />
+    <CardGridSkeleton cards={4} />
+  </div>
+);
+
+const SupabaseEmailAccountsView = dynamic(
+  () => import('@/components/SupabaseEmailAccountsView').then((m) => m.SupabaseEmailAccountsView),
+  { ssr: false, loading: DynamicSkeleton }
+);
+const SupabaseCampaignsView = dynamic(
+  () => import('@/components/SupabaseCampaignsView').then((m) => m.SupabaseCampaignsView),
+  { ssr: false, loading: DynamicSkeleton }
+);
+const SupabaseUniboxView = dynamic(
+  () => import('@/components/SupabaseUniboxView').then((m) => m.SupabaseUniboxView),
+  { ssr: false, loading: DynamicSplitSkeleton }
+);
+const SupabaseCrmView = dynamic(
+  () => import('@/components/SupabaseCrmView').then((m) => m.SupabaseCrmView),
+  { ssr: false, loading: DynamicCardsSkeleton }
+);
+const SupabaseAiSettingsView = dynamic(
+  () => import('@/components/SupabaseAiSettingsView'),
+  { ssr: false, loading: DynamicSkeleton }
+);
+const SupabaseLeadsCrmView = dynamic(
+  () => import('@/components/SupabaseLeadsCrmView').then((m) => m.SupabaseLeadsCrmView),
+  { ssr: false, loading: DynamicSkeleton }
+);
+const AccountSecurityModal = dynamic(
+  () => import('@/components/AccountSecurityModal').then((m) => m.AccountSecurityModal),
+  { ssr: false }
 );
 
 const SupabaseReportsView = dynamic(
@@ -281,11 +318,10 @@ function DashboardContent() {
         }
       }
 
-      const [ctxRes, profRes] = await Promise.all([
-        fetch('/api/workspace/context'),
-        fetch('/api/profile'),
+      const [ctxData, profData] = await Promise.all([
+        cachedFetchJson('/api/workspace/context', { ttlMs: 30_000 }).catch(() => null),
+        cachedFetchJson('/api/profile', { ttlMs: 30_000 }).catch(() => null),
       ]);
-      const ctxData = await ctxRes.json().catch(() => null);
       if (ctxData?.success && ctxData.workspace) {
         setWorkspaceId(ctxData.workspace.id || '');
         if (ctxData.workspace.name) setWorkspaceName(ctxData.workspace.name);
@@ -298,7 +334,6 @@ function DashboardContent() {
           });
         }
       }
-      const profData = await profRes.json().catch(() => null);
       if (profData?.success && profData.profile) {
         if (profData.profile.email) setUserEmail(profData.profile.email);
         setUserAvatarUrl(profData.profile.avatar_url || null);

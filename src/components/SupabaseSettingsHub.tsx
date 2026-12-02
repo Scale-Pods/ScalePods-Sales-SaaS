@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { getUrlParam, setUrlParams } from '@/lib/url-state';
 import {
@@ -13,14 +14,53 @@ import {
   History,
   CreditCard,
 } from 'lucide-react';
-import { SupabaseProfileView } from '@/components/SupabaseProfileView';
-import { SupabaseTeamView } from '@/components/SupabaseTeamView';
-import { SupabaseBlocklistView } from '@/components/SupabaseBlocklistView';
-import { SupabaseWebhooksView } from '@/components/SupabaseWebhooksView';
-import { SupabaseBillingView } from '@/components/SupabaseBillingView';
-import { MailboxHealth } from '@/components/MailboxHealth';
-import { ActivityLog, SecurityAuditLog } from '@/components/ActivityLog';
 import { ConnectedAccount, OutreachLog } from '@/lib/types';
+import type { SecurityAuditLog } from '@/components/ActivityLog';
+import { InfoTooltip, KpiRowSkeleton, TableSkeleton, CardGridSkeleton } from '@/components/ui';
+import type { WorkspaceRole } from '@/lib/workspace';
+
+const SettingsSectionSkeleton = () => (
+  <div className="space-y-4">
+    <KpiRowSkeleton count={3} />
+    <TableSkeleton rows={5} cols={4} />
+  </div>
+);
+
+const SettingsBillingSkeleton = () => (
+  <div className="space-y-4">
+    <KpiRowSkeleton count={3} />
+    <CardGridSkeleton cards={4} />
+  </div>
+);
+
+const SupabaseProfileView = dynamic(
+  () => import('@/components/SupabaseProfileView').then((m) => m.SupabaseProfileView),
+  { ssr: false, loading: SettingsSectionSkeleton }
+);
+const SupabaseBillingView = dynamic(
+  () => import('@/components/SupabaseBillingView').then((m) => m.SupabaseBillingView),
+  { ssr: false, loading: SettingsBillingSkeleton }
+);
+const SupabaseTeamView = dynamic(
+  () => import('@/components/SupabaseTeamView').then((m) => m.SupabaseTeamView),
+  { ssr: false, loading: SettingsSectionSkeleton }
+);
+const SupabaseBlocklistView = dynamic(
+  () => import('@/components/SupabaseBlocklistView').then((m) => m.SupabaseBlocklistView),
+  { ssr: false, loading: SettingsSectionSkeleton }
+);
+const SupabaseWebhooksView = dynamic(
+  () => import('@/components/SupabaseWebhooksView').then((m) => m.SupabaseWebhooksView),
+  { ssr: false, loading: SettingsSectionSkeleton }
+);
+const MailboxHealth = dynamic(
+  () => import('@/components/MailboxHealth').then((m) => m.MailboxHealth),
+  { ssr: false, loading: SettingsSectionSkeleton }
+);
+const ActivityLog = dynamic(
+  () => import('@/components/ActivityLog').then((m) => m.ActivityLog),
+  { ssr: false, loading: SettingsSectionSkeleton }
+);
 
 export type SettingsSection =
   | 'profile'
@@ -31,9 +71,6 @@ export type SettingsSection =
   | 'webhooks'
   | 'health'
   | 'activity';
-
-import { InfoTooltip } from '@/components/ui';
-import type { WorkspaceRole } from '@/lib/workspace';
 
 interface SupabaseSettingsHubProps {
   initialSection?: SettingsSection;

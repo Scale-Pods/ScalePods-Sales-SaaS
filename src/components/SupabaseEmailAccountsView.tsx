@@ -36,6 +36,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { Checkbox, Select, ScalePodsTooltip, InfoTooltip, ConfirmDialog, SkeletonBlock } from '@/components/ui';
+import { cachedFetchJson } from '@/lib/client-cache';
 import type { WorkspaceRole } from '@/lib/workspace';
 import {
   ScalePodsOrbitalLoader,
@@ -232,29 +233,25 @@ export function SupabaseEmailAccountsView({
     }
   }, []);
 
-  const fetchUsageAndWorkers = useCallback(async () => {
+  const fetchUsageAndWorkers = useCallback(async (signal?: AbortSignal) => {
     setIsLoadingUsage(true);
     try {
-      const [usageRes, workersRes, entRes] = await Promise.all([
-        fetch('/api/workspace/usage'),
-        fetch('/api/health/workers'),
-        fetch('/api/billing/entitlements'),
-      ]);
       const [usageData, workersData, entData] = await Promise.all([
-        usageRes.json(),
-        workersRes.json(),
-        entRes.json().catch(() => ({})),
+        cachedFetchJson('/api/workspace/usage', { ttlMs: 25_000, signal }),
+        cachedFetchJson('/api/health/workers', { ttlMs: 25_000, signal }),
+        cachedFetchJson('/api/billing/entitlements', { ttlMs: 30_000, signal }).catch(() => ({})),
       ]);
-      if (usageData.success) {
+      if (usageData?.success) {
         setUsage(usageData.usage);
       }
-      if (workersData.success) {
+      if (workersData?.success) {
         setWorkers(workersData.workers || []);
       }
-      if (entData.success && entData.entitlements?.over_limit_inboxes) {
+      if (entData?.success && entData.entitlements?.over_limit_inboxes) {
         setOverLimitInboxes(entData.entitlements.over_limit_inboxes);
       }
     } catch (err: any) {
+      if (err?.name === 'AbortError') return;
       console.error('Failed to load usage/workers:', err);
     } finally {
       setIsLoadingUsage(false);
@@ -262,8 +259,10 @@ export function SupabaseEmailAccountsView({
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     fetchTrackingDomains();
-    fetchUsageAndWorkers();
+    fetchUsageAndWorkers(controller.signal);
+    return () => controller.abort();
   }, [fetchTrackingDomains, fetchUsageAndWorkers]);
 
   const handleAddTrackingDomain = async (e: React.FormEvent) => {

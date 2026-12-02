@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { Select, Checkbox, InfoTooltip } from '@/components/ui';
 import { createClient } from '@/lib/supabase/client';
+import { cachedFetchJson } from '@/lib/client-cache';
 
 interface SupabaseProfileViewProps {
   onOpenSecurityModal: () => void;
@@ -122,15 +123,10 @@ export function SupabaseProfileView({
       setUsage(data.usage || null);
 
       try {
-        const [credRes, storRes, entRes] = await Promise.all([
-          fetch('/api/credits'),
-          fetch('/api/workspace/storage'),
-          fetch('/api/billing/entitlements'),
-        ]);
         const [credData, storData, entData] = await Promise.all([
-          credRes.json(),
-          storRes.json(),
-          entRes.json(),
+          cachedFetchJson('/api/credits', { ttlMs: 30_000 }),
+          cachedFetchJson('/api/workspace/storage', { ttlMs: 30_000 }),
+          cachedFetchJson('/api/billing/entitlements', { ttlMs: 30_000 }),
         ]);
         if (credData.success && credData.wallet) {
           setCreditWallet(credData.wallet);

@@ -18,8 +18,7 @@ import {
   RefreshCw,
   ExternalLink,
 } from 'lucide-react';
-import { Checkbox, InfoTooltip, ConfirmDialog } from '@/components/ui';
-import { PlanFeatureGateCard } from '@/components/SupabaseBillingView';
+import { Checkbox, InfoTooltip, ConfirmDialog, PlanFeatureGateCard } from '@/components/ui';
 import type { WorkspaceRole } from '@/lib/workspace';
 
 interface WebhookItem {
@@ -90,10 +89,10 @@ export function SupabaseWebhooksView({
   const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'ok' | 'errors'>('all');
 
   // 1. Fetch webhooks
-  const fetchWebhooks = useCallback(async () => {
+  const fetchWebhooks = useCallback(async (signal?: AbortSignal) => {
     try {
       setIsLoading(true);
-      const res = await fetch('/api/webhooks');
+      const res = await fetch('/api/webhooks', { signal });
       const data = await res.json();
       if (res.status === 403 && data.code === 'FEATURE_NOT_IN_PLAN') {
         setFeatureBlockedPlan(String(data.current_plan || 'Free'));
@@ -103,7 +102,8 @@ export function SupabaseWebhooksView({
         setFeatureBlockedPlan(null);
         setWebhooks(data.webhooks || []);
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
       console.error('Failed to load webhooks:', err);
     } finally {
       setIsLoading(false);
@@ -111,15 +111,16 @@ export function SupabaseWebhooksView({
   }, []);
 
   // 2. Fetch deliveries
-  const fetchDeliveries = useCallback(async () => {
+  const fetchDeliveries = useCallback(async (signal?: AbortSignal) => {
     try {
       setIsLoadingDeliveries(true);
-      const res = await fetch('/api/webhooks/deliveries?limit=50');
+      const res = await fetch('/api/webhooks/deliveries?limit=50', { signal });
       const data = await res.json();
       if (data.success) {
         setDeliveries(data.deliveries || []);
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
       console.error('Failed to load webhook deliveries:', err);
     } finally {
       setIsLoadingDeliveries(false);
@@ -131,8 +132,10 @@ export function SupabaseWebhooksView({
       setIsLoading(false);
       return;
     }
-    fetchWebhooks();
-    fetchDeliveries();
+    const controller = new AbortController();
+    fetchWebhooks(controller.signal);
+    fetchDeliveries(controller.signal);
+    return () => controller.abort();
   }, [canManageWebhooks, fetchWebhooks, fetchDeliveries]);
 
   // 3. Create Webhook
@@ -447,7 +450,7 @@ export function SupabaseWebhooksView({
                     ))}
                   </div>
                   <button
-                    onClick={fetchDeliveries}
+                    onClick={() => fetchDeliveries()}
                     disabled={isLoadingDeliveries}
                     className="p-1.5 rounded-lg bg-[#101013] border border-white/[0.08] text-zinc-400 hover:text-white transition-colors"
                     title="Refresh deliveries"
