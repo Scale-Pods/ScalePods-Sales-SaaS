@@ -570,6 +570,8 @@ export function SupabaseUniboxView({
           ]);
           setAiPromptInput('');
         }
+      } else if (data.error) {
+        setReplyNotification({ type: 'error', message: data.error });
       }
     } catch (err) {
       console.error('Failed to generate draft:', err);

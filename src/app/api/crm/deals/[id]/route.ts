@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
+import { requirePlanFeature } from '@/lib/billing/quotas';
 import { CRM_DEAL_STAGES, CrmDealStage } from '../route';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,9 @@ export async function GET(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
+    if (featureGate) return featureGate;
+
     const admin = createAdminClient();
 
     const { data: deal, error } = await admin
@@ -122,6 +126,9 @@ export async function PATCH(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
+    if (featureGate) return featureGate;
+
     const admin = createAdminClient();
     const body = await request.json().catch(() => ({}));
 
@@ -266,6 +273,9 @@ export async function DELETE(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
+    if (featureGate) return featureGate;
+
     const admin = createAdminClient();
 
     const { error } = await admin

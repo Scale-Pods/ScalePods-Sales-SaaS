@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
+import { requirePlanFeature } from '@/lib/billing/quotas';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'webhooks_api');
+    if (featureGate) return featureGate;
+
     const webhookId = request.nextUrl.searchParams.get('webhookId') || undefined;
     const limit = parseInt(request.nextUrl.searchParams.get('limit') || '50', 10);
 

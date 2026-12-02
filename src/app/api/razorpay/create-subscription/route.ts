@@ -7,6 +7,7 @@ import {
   getRazorpayPlanId,
   isPaidPlanSlug,
 } from '@/lib/billing/plans';
+import { calculatePlanChangePreview } from '@/lib/billing/proration';
 import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/billing/security';
 import { recordAuditLog } from '@/lib/audit-log';
 
@@ -76,22 +77,34 @@ export async function POST(request: NextRequest) {
       .eq('workspace_id', workspace.id)
       .maybeSingle();
 
-    if (
+    const isActivePaid = Boolean(
       existingSub &&
-      ['active', 'authenticated', 'pending'].includes(existingSub.subscription_status)
-    ) {
+        ['active', 'authenticated', 'pending'].includes(existingSub.subscription_status)
+    );
+
+    const preview = await calculatePlanChangePreview(workspace.id, planSlug);
+
+    if (isActivePaid && preview.action !== 'upgrade') {
       return NextResponse.json(
         {
           success: false,
           code: 'SUBSCRIPTION_ALREADY_ACTIVE',
-          error: 'Workspace already has an active subscription. Cancel or wait for cycle end before starting a new one.',
+          error:
+            preview.action === 'downgrade'
+              ? 'Use Schedule Downgrade to move to a lower tier at the end of your current billing cycle.'
+              : 'Workspace already has an active subscription on this plan.',
         },
         { status: 409 }
       );
     }
 
-    // Reuse recent unpaid 'created' subscription for the exact same plan_slug
+    const isUpgradeReplacement = Boolean(
+      isActivePaid && preview.action === 'upgrade' && existingSub?.razorpay_subscription_id
+    );
+
+    // Reuse recent unpaid 'created' subscription for non-upgrade fresh signups
     if (
+      !isUpgradeReplacement &&
       existingSub &&
       existingSub.subscription_status === 'created' &&
       existingSub.plan_slug === planSlug &&
@@ -104,6 +117,8 @@ export async function POST(request: NextRequest) {
         key_id: keyId,
         plan_slug: planSlug,
         reused: true,
+        is_upgrade: false,
+        preview,
       });
     }
 
@@ -124,7 +139,7 @@ export async function POST(request: NextRequest) {
       customerId = customer.id;
     }
 
-    const subscription = await razorpay.subscriptions.create({
+    const subscription: any = await razorpay.subscriptions.create({
       plan_id: planId,
       total_count: 120,
       customer_notify: 1,
@@ -132,44 +147,61 @@ export async function POST(request: NextRequest) {
         app: 'sales_saas',
         workspace_id: workspace.id,
         plan_slug: planSlug,
+        ...(isUpgradeReplacement
+          ? {
+              replaces_subscription_id: existingSub.razorpay_subscription_id,
+              proration_credit_paise: String(preview.proration_credit_paise),
+            }
+          : {}),
       },
       ...(customerId ? { customer_id: customerId } : {}),
     } as any);
 
-    const { error: upsertErr } = await admin
-      .from('workspace_subscriptions')
-      .upsert(
-        {
-          workspace_id: workspace.id,
-          plan_slug: planSlug,
-          subscription_status: 'created',
-          razorpay_customer_id: customerId,
-          razorpay_subscription_id: subscription.id,
-          razorpay_plan_id: planId,
-          cancel_at_cycle_end: false,
-          last_payment_error: null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'workspace_id' }
-      );
+    // Only write 'created' directly when not preserving an active lower-tier subscription during checkout
+    if (!isUpgradeReplacement) {
+      const { error: upsertErr } = await admin
+        .from('workspace_subscriptions')
+        .upsert(
+          {
+            workspace_id: workspace.id,
+            plan_slug: planSlug,
+            subscription_status: 'created',
+            razorpay_customer_id: customerId,
+            razorpay_subscription_id: subscription.id,
+            razorpay_plan_id: planId,
+            razorpay_short_url: subscription.short_url || null,
+            cancel_at_cycle_end: false,
+            scheduled_plan_slug: null,
+            last_payment_error: null,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'workspace_id' }
+        );
 
-    if (upsertErr) {
-      console.error('[razorpay/create-subscription] DB upsert error:', upsertErr);
-      return NextResponse.json(
-        { success: false, error: 'Failed to save subscription state. Please try again.' },
-        { status: 500 }
-      );
+      if (upsertErr) {
+        console.error('[razorpay/create-subscription] DB upsert error:', upsertErr);
+        return NextResponse.json(
+          { success: false, error: 'Failed to save subscription state. Please try again.' },
+          { status: 500 }
+        );
+      }
     }
 
     await recordAuditLog({
       workspaceId: workspace.id,
       actorUserId: user.id,
       actorEmail: user.email,
-      action: 'billing.subscription_created',
+      action: isUpgradeReplacement
+        ? 'billing.upgrade_initiated'
+        : 'billing.subscription_created',
       resourceType: 'workspace_subscription',
       resourceId: subscription.id,
       request,
-      metadata: { plan_slug: planSlug },
+      metadata: {
+        plan_slug: planSlug,
+        replaces_subscription_id: isUpgradeReplacement ? existingSub?.razorpay_subscription_id : null,
+        proration_credit_paise: preview.proration_credit_paise,
+      },
     });
 
     return NextResponse.json({
@@ -177,6 +209,8 @@ export async function POST(request: NextRequest) {
       subscription_id: subscription.id,
       key_id: keyId,
       plan_slug: planSlug,
+      is_upgrade: isUpgradeReplacement,
+      preview,
     });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);

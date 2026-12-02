@@ -107,6 +107,12 @@ export function SupabaseEmailAccountsView({
   const [verifyingDomainId, setVerifyingDomainId] = useState<string | null>(null);
 
   const [usage, setUsage] = useState<WorkspaceUsageSummary | null>(null);
+  const [overLimitInboxes, setOverLimitInboxes] = useState<{
+    is_over_limit: boolean;
+    active_count: number;
+    allowed_count: number;
+    paused_emails: string[];
+  } | null>(null);
   const [workers, setWorkers] = useState<WorkerHeartbeatRecord[]>([]);
   const [isLoadingUsage, setIsLoadingUsage] = useState(false);
   const [copiedCname, setCopiedCname] = useState(false);
@@ -223,17 +229,24 @@ export function SupabaseEmailAccountsView({
   const fetchUsageAndWorkers = useCallback(async () => {
     setIsLoadingUsage(true);
     try {
-      const [usageRes, workersRes] = await Promise.all([
+      const [usageRes, workersRes, entRes] = await Promise.all([
         fetch('/api/workspace/usage'),
         fetch('/api/health/workers'),
+        fetch('/api/billing/entitlements'),
       ]);
-      const usageData = await usageRes.json();
-      const workersData = await workersRes.json();
+      const [usageData, workersData, entData] = await Promise.all([
+        usageRes.json(),
+        workersRes.json(),
+        entRes.json().catch(() => ({})),
+      ]);
       if (usageData.success) {
         setUsage(usageData.usage);
       }
       if (workersData.success) {
         setWorkers(workersData.workers || []);
+      }
+      if (entData.success && entData.entitlements?.over_limit_inboxes) {
+        setOverLimitInboxes(entData.entitlements.over_limit_inboxes);
       }
     } catch (err: any) {
       console.error('Failed to load usage/workers:', err);
@@ -710,6 +723,29 @@ export function SupabaseEmailAccountsView({
           <button onClick={() => setSuccessMsg(null)} className="text-gray-400 hover:text-white">
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* Over-Limit Plan Inbox Warning */}
+      {overLimitInboxes?.is_over_limit && (
+        <div className="p-3.5 rounded-xl bg-amber-950/35 border border-amber-500/35 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+            <div>
+              <strong>
+                Plan Inbox Cap Enforced ({overLimitInboxes.active_count} / {overLimitInboxes.allowed_count}{' '}
+                inboxes allowed):
+              </strong>{' '}
+              Extra inbox(es) ({overLimitInboxes.paused_emails.join(', ')}) are paused from campaign dispatch until
+              you upgrade your plan or disconnect an account.
+            </div>
+          </div>
+          <a
+            href="/?tab=settings&section=billing"
+            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-[11px] shrink-0"
+          >
+            Upgrade Plan
+          </a>
         </div>
       )}
 

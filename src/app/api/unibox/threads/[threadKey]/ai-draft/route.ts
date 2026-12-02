@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { generateReplyDraft } from '@/lib/supabase-ai-copilot';
+import { requirePlanFeature } from '@/lib/billing/quotas';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,10 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
+    if (featureGate) return featureGate;
+
     const threadKey = decodeURIComponent(params.threadKey);
 
     const { data: draft, error } = await supabase
@@ -57,7 +61,10 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
+    if (featureGate) return featureGate;
+
     const threadKey = decodeURIComponent(params.threadKey);
     const body = await request.json().catch(() => ({}));
 

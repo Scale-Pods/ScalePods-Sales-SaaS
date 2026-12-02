@@ -11,15 +11,21 @@ export type PaidBillingPlanSlug = Exclude<BillingPlanSlug, 'free'>;
 export interface BillingPlanConfig {
   slug: BillingPlanSlug;
   name: string;
+  rank: number;
   priceInr: number;
+  pricePaise: number;
   priceLabel: string;
+  annualPriceInr: number;
+  annualPriceLabel: string;
   maxInboxes: number; // -1 = unlimited
   maxActiveLeads: number;
   maxMonthlyEmails: number;
+  monthlyCredits: number;
   features: {
     aiUniboxTriage: boolean;
     aiReplyCopilot: boolean;
     salesCrm: boolean;
+    webhooksApi: boolean;
     prioritySupport: boolean;
   };
   highlights: string[];
@@ -29,15 +35,21 @@ export const BILLING_PLANS: Record<BillingPlanSlug, BillingPlanConfig> = {
   free: {
     slug: 'free',
     name: 'Free',
+    rank: 0,
     priceInr: 0,
+    pricePaise: 0,
     priceLabel: '₹0/mo',
+    annualPriceInr: 0,
+    annualPriceLabel: '₹0/yr',
     maxInboxes: 1,
     maxActiveLeads: 500,
     maxMonthlyEmails: 500,
+    monthlyCredits: 100,
     features: {
       aiUniboxTriage: true,
       aiReplyCopilot: false,
       salesCrm: false,
+      webhooksApi: false,
       prioritySupport: false,
     },
     highlights: ['1 connected inbox', '500 active leads', '500 monthly emails', 'AI Unibox triage (basic)'],
@@ -45,15 +57,21 @@ export const BILLING_PLANS: Record<BillingPlanSlug, BillingPlanConfig> = {
   basic_monthly: {
     slug: 'basic_monthly',
     name: 'Basic',
+    rank: 1,
     priceInr: 1,
+    pricePaise: 100,
     priceLabel: '₹1/mo',
+    annualPriceInr: 10,
+    annualPriceLabel: '₹10/yr',
     maxInboxes: 3,
     maxActiveLeads: 2500,
     maxMonthlyEmails: 5000,
+    monthlyCredits: 500,
     features: {
       aiUniboxTriage: true,
       aiReplyCopilot: false,
       salesCrm: false,
+      webhooksApi: false,
       prioritySupport: false,
     },
     highlights: ['3 connected inboxes', '2,500 active leads', '5,000 monthly emails', 'AI Unibox triage'],
@@ -61,43 +79,55 @@ export const BILLING_PLANS: Record<BillingPlanSlug, BillingPlanConfig> = {
   pro_monthly: {
     slug: 'pro_monthly',
     name: 'Pro',
+    rank: 2,
     priceInr: 2,
+    pricePaise: 200,
     priceLabel: '₹2/mo',
+    annualPriceInr: 19,
+    annualPriceLabel: '₹19/yr',
     maxInboxes: 15,
     maxActiveLeads: 15000,
     maxMonthlyEmails: 50000,
+    monthlyCredits: 2500,
     features: {
       aiUniboxTriage: true,
       aiReplyCopilot: true,
       salesCrm: true,
+      webhooksApi: true,
       prioritySupport: false,
     },
     highlights: [
       '15 connected inboxes',
       '15,000 active leads',
       '50,000 monthly emails',
-      'AI Reply Copilot + Sales CRM',
+      'AI Reply Copilot + Sales CRM + Webhooks',
     ],
   },
   enterprise_monthly: {
     slug: 'enterprise_monthly',
     name: 'Enterprise',
+    rank: 3,
     priceInr: 3,
+    pricePaise: 300,
     priceLabel: '₹3/mo',
+    annualPriceInr: 29,
+    annualPriceLabel: '₹29/yr',
     maxInboxes: -1,
     maxActiveLeads: 100000,
     maxMonthlyEmails: 250000,
+    monthlyCredits: 10000,
     features: {
       aiUniboxTriage: true,
       aiReplyCopilot: true,
       salesCrm: true,
+      webhooksApi: true,
       prioritySupport: true,
     },
     highlights: [
       'Unlimited inboxes',
       '100,000 active leads',
       '250,000 monthly emails',
-      'AI Reply Copilot + Sales CRM + Priority support',
+      'AI Reply Copilot + CRM + Webhooks + Priority support',
     ],
   },
 };
@@ -107,6 +137,10 @@ export const PAID_PLAN_SLUGS: PaidBillingPlanSlug[] = [
   'pro_monthly',
   'enterprise_monthly',
 ];
+
+export function isPlanSlug(val: unknown): val is BillingPlanSlug {
+  return typeof val === 'string' && Object.prototype.hasOwnProperty.call(BILLING_PLANS, val);
+}
 
 export function isPaidPlanSlug(val: unknown): val is PaidBillingPlanSlug {
   return typeof val === 'string' && PAID_PLAN_SLUGS.includes(val as PaidBillingPlanSlug);

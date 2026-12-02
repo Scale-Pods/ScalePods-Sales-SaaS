@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { getPlanSlugByRazorpayPlanId, getRazorpayClient } from '@/lib/billing/plans';
 import { SubscriptionStatus, syncWorkspaceQuotasRow } from '@/lib/billing/quotas';
+import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/billing/invoices';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -60,17 +61,66 @@ export async function POST(request: NextRequest) {
       : subRow.subscription_status;
 
     const nextPlanId = fetched?.plan_id ? String(fetched.plan_id) : subRow.razorpay_plan_id;
-    const nextPlanSlug = getPlanSlugByRazorpayPlanId(nextPlanId);
+    const rawPlanSlug = getPlanSlugByRazorpayPlanId(nextPlanId);
+    const nextPlanSlug = nextStatus === 'cancelled' ? 'free' : rawPlanSlug;
     const periodStart = fetched?.current_start
       ? new Date(Number(fetched.current_start) * 1000).toISOString()
       : subRow.current_period_start;
-    const periodEnd = fetched?.current_end
-      ? new Date(Number(fetched.current_end) * 1000).toISOString()
+    const endedOrEndTs = fetched?.ended_at || fetched?.current_end;
+    const periodEnd = endedOrEndTs
+      ? new Date(Number(endedOrEndTs) * 1000).toISOString()
       : subRow.current_period_end;
+
+    const cancelAtCycleEnd =
+      nextStatus !== 'cancelled' && Boolean(fetched?.ended_at || subRow.cancel_at_cycle_end);
+    const autopayEnabled =
+      ['active', 'authenticated', 'pending'].includes(nextStatus) && !cancelAtCycleEnd;
 
     const effectiveSlug = ['active', 'authenticated', 'pending'].includes(nextStatus)
       ? nextPlanSlug
       : 'free';
+
+    // Backfill recent paid invoices & payment method label safely
+    let paymentMethodUpdates: Record<string, any> = {};
+    try {
+      const invRes: any = await razorpay.invoices.all({
+        subscription_id: subRow.razorpay_subscription_id,
+        count: 5,
+      } as any);
+      const items: any[] = Array.isArray(invRes?.items) ? invRes.items : [];
+      for (const inv of items) {
+        if (inv.status === 'paid') {
+          await upsertWorkspaceInvoice({
+            workspaceId: workspace.id,
+            planSlug: rawPlanSlug !== 'free' ? rawPlanSlug : subRow.plan_slug,
+            razorpayInvoiceId: inv.id,
+            razorpayPaymentId: inv.payment_id || null,
+            totalPaise: typeof inv.amount_paid === 'number' ? inv.amount_paid : inv.amount,
+            status: 'paid',
+            hostedUrl: inv.short_url || fetched?.short_url || null,
+            issuedAtIso: inv.paid_at
+              ? new Date(Number(inv.paid_at) * 1000).toISOString()
+              : undefined,
+          });
+          if (!paymentMethodUpdates.payment_method_type && inv.payment_id) {
+            try {
+              const p: any = await razorpay.payments.fetch(inv.payment_id);
+              const meta = extractSafePaymentMetadata(p);
+              if (meta.payment_method_type) {
+                paymentMethodUpdates = {
+                  payment_method_type: meta.payment_method_type,
+                  payment_method_label: meta.payment_method_label,
+                };
+              }
+            } catch {
+              // ignore individual payment fetch failures
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore if invoices endpoint returns empty or unavailable in sandbox
+    }
 
     await admin
       .from('workspace_subscriptions')
@@ -80,6 +130,12 @@ export async function POST(request: NextRequest) {
         razorpay_plan_id: nextPlanId,
         current_period_start: periodStart,
         current_period_end: periodEnd,
+        cancel_at_cycle_end: cancelAtCycleEnd,
+        scheduled_plan_slug: nextStatus === 'cancelled' ? null : subRow.scheduled_plan_slug,
+        autopay_enabled: autopayEnabled,
+        retry_count: nextStatus === 'active' ? 0 : subRow.retry_count || 0,
+        razorpay_short_url: fetched?.short_url || subRow.razorpay_short_url || null,
+        ...paymentMethodUpdates,
         last_payment_error:
           nextStatus === 'active' || nextStatus === 'authenticated'
             ? null
@@ -95,6 +151,7 @@ export async function POST(request: NextRequest) {
       synced: true,
       subscription_status: nextStatus,
       plan_slug: nextPlanSlug,
+      cancel_at_cycle_end: cancelAtCycleEnd,
     });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);

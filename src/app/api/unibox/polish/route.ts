@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { enforceRateLimit } from '@/lib/rate-limit';
+import { requirePlanFeature } from '@/lib/billing/quotas';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,10 @@ export async function POST(request: NextRequest) {
     });
     if (rateLimited) return rateLimited;
 
-    const workspace = await getActiveWorkspace(supabase, user);
+    const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
+    if (featureGate) return featureGate;
+
     const body = await request.json();
     const draftText = typeof body.draftText === 'string' ? body.draftText.trim() : '';
     const mode: PolishMode = ['polish', 'formalize', 'elaborate', 'shorten'].includes(body.mode)

@@ -7,6 +7,7 @@ import {
   requireWorkspaceRole,
 } from '@/lib/workspace';
 import { validateWebhookUrl } from '@/lib/ssrf';
+import { requirePlanFeature } from '@/lib/billing/quotas';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,9 @@ export async function GET(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'webhooks_api');
+    if (featureGate) return featureGate;
+
     const guard = await requireWorkspaceRole(
       supabase,
       workspace,
@@ -61,6 +65,9 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'webhooks_api');
+    if (featureGate) return featureGate;
+
     const guard = await requireWorkspaceRole(
       supabase,
       workspace,
@@ -145,6 +152,9 @@ export async function DELETE(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'webhooks_api');
+    if (featureGate) return featureGate;
+
     const guard = await requireWorkspaceRole(
       supabase,
       workspace,

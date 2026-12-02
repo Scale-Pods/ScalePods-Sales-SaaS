@@ -1,8 +1,14 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { BillingPlanSlug, getPlanSlugByRazorpayPlanId } from '@/lib/billing/plans';
+import {
+  BillingPlanSlug,
+  getPlanSlugByRazorpayPlanId,
+  isPaidPlanSlug,
+} from '@/lib/billing/plans';
 import { SubscriptionStatus, syncWorkspaceQuotasRow } from '@/lib/billing/quotas';
+import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/billing/invoices';
+import { finalizeReplacedSubscription } from '@/lib/billing/sync';
 import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -60,24 +66,46 @@ export async function POST(request: NextRequest) {
   const eventCreatedAt = Number(event?.created_at || 0);
   const subEntity = event?.payload?.subscription?.entity || null;
   const payEntity = event?.payload?.payment?.entity || null;
+  const invEntity = event?.payload?.invoice?.entity || null;
 
   const subNotesApp = subEntity?.notes?.app;
   const payNotesApp = payEntity?.notes?.app;
+  const invNotesApp = invEntity?.notes?.app;
   const subscriptionId: string | null =
-    subEntity?.id || payEntity?.subscription_id || null;
+    subEntity?.id || payEntity?.subscription_id || invEntity?.subscription_id || null;
 
   // Shared Razorpay account isolation: ignore any event not belonging to sales_saas
-  const isSalesSaasApp = subNotesApp === 'sales_saas' || payNotesApp === 'sales_saas';
+  const isSalesSaasApp =
+    subNotesApp === 'sales_saas' || payNotesApp === 'sales_saas' || invNotesApp === 'sales_saas';
   if (!isSalesSaasApp || !subscriptionId) {
     return NextResponse.json({ ok: true, ignored: true });
   }
 
   const admin = createAdminClient();
-  const { data: subRow } = await admin
+  let { data: subRow } = await admin
     .from('workspace_subscriptions')
     .select('*')
     .eq('razorpay_subscription_id', subscriptionId)
     .maybeSingle();
+
+  const replacesSubId =
+    subEntity?.notes?.replaces_subscription_id || payEntity?.notes?.replaces_subscription_id || null;
+  const notesWorkspaceId =
+    subEntity?.notes?.workspace_id || payEntity?.notes?.workspace_id || null;
+  let isUpgradeReplacement = false;
+
+  if (!subRow && replacesSubId && notesWorkspaceId) {
+    const { data: replacedRow } = await admin
+      .from('workspace_subscriptions')
+      .select('*')
+      .eq('workspace_id', notesWorkspaceId)
+      .eq('razorpay_subscription_id', replacesSubId)
+      .maybeSingle();
+    if (replacedRow) {
+      subRow = replacedRow;
+      isUpgradeReplacement = true;
+    }
+  }
 
   if (!subRow) {
     return NextResponse.json({ ok: true, ignored: true });
@@ -124,8 +152,21 @@ export async function POST(request: NextRequest) {
   let nextStatus: SubscriptionStatus = subRow.subscription_status;
   let nextPlanSlug: BillingPlanSlug = subRow.plan_slug;
   let nextPlanId: string | null = subRow.razorpay_plan_id;
+  let nextSubId: string = subRow.razorpay_subscription_id || subscriptionId;
+  let nextScheduledSlug: BillingPlanSlug | null = subRow.scheduled_plan_slug || null;
+  let nextCancelAtCycleEnd: boolean = Boolean(subRow.cancel_at_cycle_end);
+  let nextAutopayEnabled: boolean = subRow.autopay_enabled ?? true;
+  let nextRetryCount: number = Number(subRow.retry_count || 0);
   let lastError: string | null = subRow.last_payment_error;
   let effectiveQuotaSlug: BillingPlanSlug = subRow.plan_slug;
+
+  if (isUpgradeReplacement && subEntity?.notes?.plan_slug && isPaidPlanSlug(subEntity.notes.plan_slug)) {
+    nextSubId = subscriptionId;
+    nextPlanSlug = subEntity.notes.plan_slug;
+    nextPlanId = subEntity.plan_id || nextPlanId;
+    nextScheduledSlug = null;
+    nextCancelAtCycleEnd = false;
+  }
 
   if (
     [
@@ -133,17 +174,25 @@ export async function POST(request: NextRequest) {
       'subscription.activated',
       'subscription.charged',
       'subscription.resumed',
+      'invoice.paid',
     ].includes(eventType)
   ) {
     nextStatus = 'active';
     lastError = null;
+    nextRetryCount = 0;
+    nextAutopayEnabled = !subEntity?.ended_at;
+    if (subEntity?.ended_at) {
+      nextCancelAtCycleEnd = true;
+    }
     effectiveQuotaSlug = nextPlanSlug;
   } else if (eventType === 'subscription.pending' || eventType === 'payment.failed') {
     nextStatus = 'pending';
+    nextRetryCount = nextRetryCount + 1;
+    nextAutopayEnabled = true;
     lastError =
       payEntity?.error_description ||
       payEntity?.error_reason ||
-      'Payment failed — please update your payment method.';
+      'Payment failed — Razorpay Autopay will retry automatically.';
     effectiveQuotaSlug = nextPlanSlug;
   } else if (
     [
@@ -154,6 +203,11 @@ export async function POST(request: NextRequest) {
     ].includes(eventType)
   ) {
     nextStatus = eventType.split('.')[1] as SubscriptionStatus;
+    nextAutopayEnabled = false;
+    if (eventType === 'subscription.cancelled') {
+      nextCancelAtCycleEnd = false;
+      nextScheduledSlug = null;
+    }
     if (eventType === 'subscription.halted') {
       lastError = 'Subscription halted after payment retries failed.';
     }
@@ -169,14 +223,28 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  const safePaymentMeta = extractSafePaymentMetadata(payEntity);
+
   await admin
     .from('workspace_subscriptions')
     .update({
       plan_slug: nextPlanSlug,
       subscription_status: nextStatus,
+      razorpay_subscription_id: nextSubId,
       razorpay_plan_id: nextPlanId,
       current_period_start: periodStart,
       current_period_end: periodEnd,
+      cancel_at_cycle_end: nextCancelAtCycleEnd,
+      scheduled_plan_slug: nextScheduledSlug,
+      autopay_enabled: nextAutopayEnabled,
+      retry_count: nextRetryCount,
+      razorpay_short_url: subEntity?.short_url || subRow.razorpay_short_url || null,
+      ...(safePaymentMeta.payment_method_type
+        ? {
+            payment_method_type: safePaymentMeta.payment_method_type,
+            payment_method_label: safePaymentMeta.payment_method_label,
+          }
+        : {}),
       last_payment_error: lastError,
       last_webhook_event_at: Math.max(lastEventAt, eventCreatedAt),
       updated_at: nowIso,
@@ -185,6 +253,36 @@ export async function POST(request: NextRequest) {
 
   await syncWorkspaceQuotasRow(subRow.workspace_id, effectiveQuotaSlug);
 
+  if (isUpgradeReplacement && replacesSubId) {
+    await finalizeReplacedSubscription({
+      workspaceId: subRow.workspace_id,
+      oldSubscriptionId: replacesSubId,
+      newSubscriptionId: subscriptionId,
+      prorationCreditPaise: Number(subEntity?.notes?.proration_credit_paise || 0),
+    });
+  }
+
+  if (['subscription.charged', 'invoice.paid'].includes(eventType)) {
+    const rawAmount =
+      typeof payEntity?.amount === 'number'
+        ? payEntity.amount
+        : typeof invEntity?.amount_paid === 'number'
+        ? invEntity.amount_paid
+        : undefined;
+    await upsertWorkspaceInvoice({
+      workspaceId: subRow.workspace_id,
+      planSlug: nextPlanSlug,
+      razorpayInvoiceId: invEntity?.id || payEntity?.invoice_id || null,
+      razorpayPaymentId: payEntity?.id || null,
+      totalPaise: rawAmount,
+      creditAppliedPaise: Number(subEntity?.notes?.proration_credit_paise || 0),
+      status: 'paid',
+      hostedUrl: invEntity?.short_url || subEntity?.short_url || null,
+      issuedAtIso:
+        eventCreatedAt > 0 ? new Date(eventCreatedAt * 1000).toISOString() : nowIso,
+    });
+  }
+
   await recordAuditLog({
     workspaceId: subRow.workspace_id,
     action:
@@ -192,7 +290,7 @@ export async function POST(request: NextRequest) {
         ? 'billing.payment_failed'
         : 'billing.webhook_applied',
     resourceType: 'workspace_subscription',
-    resourceId: subscriptionId,
+    resourceId: nextSubId,
     request,
     metadata: { event_type: eventType, subscription_status: nextStatus, plan_slug: nextPlanSlug },
   });

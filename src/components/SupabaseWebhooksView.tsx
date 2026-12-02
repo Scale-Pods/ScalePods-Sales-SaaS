@@ -19,6 +19,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Checkbox, InfoTooltip } from '@/components/ui';
+import { PlanFeatureGateCard } from '@/components/SupabaseBillingView';
 import type { WorkspaceRole } from '@/lib/workspace';
 
 interface WebhookItem {
@@ -61,6 +62,7 @@ export function SupabaseWebhooksView({
   const [webhooks, setWebhooks] = useState<WebhookItem[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [featureBlockedPlan, setFeatureBlockedPlan] = useState<string | null>(null);
   const [isLoadingDeliveries, setIsLoadingDeliveries] = useState(false);
 
   // Add Modal State
@@ -92,7 +94,12 @@ export function SupabaseWebhooksView({
       setIsLoading(true);
       const res = await fetch('/api/webhooks');
       const data = await res.json();
+      if (res.status === 403 && data.code === 'FEATURE_NOT_IN_PLAN') {
+        setFeatureBlockedPlan(String(data.current_plan || 'Free'));
+        return;
+      }
       if (data.success) {
+        setFeatureBlockedPlan(null);
         setWebhooks(data.webhooks || []);
       }
     } catch (err) {
@@ -219,6 +226,15 @@ export function SupabaseWebhooksView({
     setCopiedSecretId(id);
     setTimeout(() => setCopiedSecretId(null), 2000);
   };
+
+  if (featureBlockedPlan) {
+    return (
+      <PlanFeatureGateCard
+        featureName="Outgoing Webhooks & API"
+        currentPlanName={featureBlockedPlan}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">

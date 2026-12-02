@@ -6,6 +6,7 @@ import {
   requireWorkspaceRole,
 } from '@/lib/workspace';
 import { deliverWebhook, WebhookRecord } from '@/lib/supabase-webhooks';
+import { requirePlanFeature } from '@/lib/billing/quotas';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,9 @@ export async function POST(
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    const featureGate = await requirePlanFeature(workspace.id, 'webhooks_api');
+    if (featureGate) return featureGate;
+
     const guard = await requireWorkspaceRole(
       supabase,
       workspace,

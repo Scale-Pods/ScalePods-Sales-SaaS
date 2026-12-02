@@ -18,6 +18,11 @@ import {
   Camera,
   Trash2,
   LogOut,
+  Zap,
+  Rocket,
+  Crown,
+  CreditCard,
+  ArrowUpRight,
 } from 'lucide-react';
 import { Select, Checkbox, InfoTooltip } from '@/components/ui';
 import { createClient } from '@/lib/supabase/client';
@@ -26,6 +31,7 @@ interface SupabaseProfileViewProps {
   onOpenSecurityModal: () => void;
   onWorkspaceRenamed?: (name: string) => void;
   onSignOut?: () => void;
+  onManageBilling?: () => void;
 }
 
 const TIMEZONE_OPTIONS = [
@@ -43,6 +49,7 @@ export function SupabaseProfileView({
   onOpenSecurityModal,
   onWorkspaceRenamed,
   onSignOut,
+  onManageBilling,
 }: SupabaseProfileViewProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -63,6 +70,7 @@ export function SupabaseProfileView({
   const [canEditWorkspace, setCanEditWorkspace] = useState(false);
 
   const [usage, setUsage] = useState<any>(null);
+  const [entitlements, setEntitlements] = useState<any>(null);
   const [creditWallet, setCreditWallet] = useState<{
     balance: number;
     lifetime_used: number;
@@ -114,11 +122,16 @@ export function SupabaseProfileView({
       setUsage(data.usage || null);
 
       try {
-        const [credRes, storRes] = await Promise.all([
+        const [credRes, storRes, entRes] = await Promise.all([
           fetch('/api/credits'),
           fetch('/api/workspace/storage'),
+          fetch('/api/billing/entitlements'),
         ]);
-        const [credData, storData] = await Promise.all([credRes.json(), storRes.json()]);
+        const [credData, storData, entData] = await Promise.all([
+          credRes.json(),
+          storRes.json(),
+          entRes.json(),
+        ]);
         if (credData.success && credData.wallet) {
           setCreditWallet(credData.wallet);
           setCreditTxns(Array.isArray(credData.transactions) ? credData.transactions.slice(0, 5) : []);
@@ -129,8 +142,11 @@ export function SupabaseProfileView({
             retention_policy: storData.retention_policy,
           });
         }
+        if (entData.success && entData.entitlements) {
+          setEntitlements(entData.entitlements);
+        }
       } catch {
-        // ignore credit/storage fetch errors
+        // ignore credit/storage/billing fetch errors
       }
 
       if (data.notifications) {
@@ -527,6 +543,76 @@ export function SupabaseProfileView({
                 </button>
               </div>
             </div>
+
+            {entitlements && (() => {
+              const planSlug = entitlements.effective_plan?.slug || 'free';
+              const subStatus = entitlements.subscription?.subscription_status || 'free';
+              const cancelEnd = Boolean(entitlements.subscription?.cancel_at_cycle_end);
+              const periodEnd = entitlements.subscription?.current_period_end;
+              const TierIcon =
+                planSlug === 'enterprise_monthly'
+                  ? Crown
+                  : planSlug === 'pro_monthly'
+                  ? Rocket
+                  : planSlug === 'basic_monthly'
+                  ? Zap
+                  : Shield;
+              const badgeCls =
+                planSlug === 'enterprise_monthly'
+                  ? 'bg-amber-500/15 text-amber-200 border-amber-400/35'
+                  : planSlug === 'pro_monthly'
+                  ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35'
+                  : planSlug === 'basic_monthly'
+                  ? 'bg-blue-500/15 text-blue-300 border-blue-500/30'
+                  : 'bg-zinc-800/70 text-zinc-300 border-zinc-700';
+              const pillText =
+                subStatus === 'halted'
+                  ? 'HALTED'
+                  : subStatus === 'pending'
+                  ? 'AUTOPAY RETRYING'
+                  : cancelEnd && periodEnd
+                  ? `CANCELS ON ${new Date(periodEnd).toLocaleDateString()}`
+                  : ['active', 'authenticated'].includes(subStatus)
+                  ? 'ACTIVE'
+                  : subStatus.toUpperCase();
+              return (
+                <div className="p-3.5 rounded-xl bg-[#09090B] border border-[#27272A] flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border text-xs font-semibold ${badgeCls}`}
+                      >
+                        <TierIcon className="w-3.5 h-3.5" />
+                        <span>{entitlements.effective_plan?.name || 'Free'} Plan</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.05] text-zinc-300 border border-white/[0.08]">
+                        {pillText}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      {periodEnd
+                        ? `${cancelEnd ? 'Ends on' : 'Renews on'} ${new Date(periodEnd).toLocaleDateString()}`
+                        : 'Manage subscription, GSTIN details, Autopay & invoices'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onManageBilling) {
+                        onManageBilling();
+                      } else {
+                        window.location.href = '/?tab=settings&section=billing';
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-[#27272A] text-xs font-medium text-white inline-flex items-center gap-1.5"
+                  >
+                    <CreditCard className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Manage Billing</span>
+                    <ArrowUpRight className="w-3 h-3 text-zinc-400" />
+                  </button>
+                </div>
+              );
+            })()}
 
             {usage && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">

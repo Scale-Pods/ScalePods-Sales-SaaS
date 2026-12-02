@@ -33,7 +33,7 @@ import { sendEmailViaSmtp } from './smtp-imap';
 import { InternalAccountRecord, StepVariant } from './types';
 import crypto from 'crypto';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
-import { canDispatchForWorkspace } from './billing/quotas';
+import { canDispatchForWorkspace, getDispatchInboxPolicyForWorkspace } from './billing/quotas';
 import { checkCanSendEmails, incrementMonthlySends } from './quotas';
 import { evaluateAndEnforceCampaignBounceGuard } from './bounce-guard';
 import {
@@ -433,11 +433,11 @@ export async function runDispatchPass(
         .select('email_account_id, email_accounts(*)')
         .eq('campaign_id', campaign.id);
 
-      const assignedAccounts = (assignedLinks || [])
+      const rawAssignedAccounts = (assignedLinks || [])
         .map((l: any) => l.email_accounts)
         .filter(Boolean);
 
-      if (assignedAccounts.length === 0) {
+      if (rawAssignedAccounts.length === 0) {
         result.details.push({
           campaignId: campaign.id,
           campaignName: campaign.name,
@@ -446,6 +446,26 @@ export async function runDispatchPass(
         });
         continue;
       }
+
+      // Runtime Over-Limit Inbox Cap: only oldest N inboxes within current plan limit may dispatch
+      let assignedAccounts = rawAssignedAccounts;
+      try {
+        const inboxPolicy = await getDispatchInboxPolicyForWorkspace(campaign.workspace_id);
+        if (inboxPolicy.allowedAccountIds) {
+          assignedAccounts = rawAssignedAccounts.filter((a: any) =>
+            inboxPolicy.allowedAccountIds!.has(a.id)
+          );
+          if (assignedAccounts.length === 0) {
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              action: 'skipped_inboxes_over_plan_limit',
+              reason: `Assigned inboxes exceed active plan limit (${inboxPolicy.maxInboxes}); paused extra inboxes until upgrade.`,
+            });
+            continue;
+          }
+        }
+      } catch (_) {}
 
       // Claim eligible leads until rate limit or no pending leads
       let claimedCount = 0;

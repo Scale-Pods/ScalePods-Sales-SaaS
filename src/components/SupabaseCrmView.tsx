@@ -29,6 +29,8 @@ import {
   Send,
 } from 'lucide-react';
 
+import { PlanFeatureGateCard } from '@/components/SupabaseBillingView';
+
 interface CrmDeal {
   id: string;
   workspace_id: string;
@@ -134,6 +136,7 @@ export function SupabaseCrmView() {
     open_tasks: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [featureBlockedPlan, setFeatureBlockedPlan] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'highest_value' | 'lowest_value'>('newest');
@@ -186,7 +189,12 @@ export function SupabaseCrmView() {
 
       const res = await fetch(`/api/crm/deals?${params.toString()}`);
       const data = await res.json();
+      if (res.status === 403 && data.code === 'FEATURE_NOT_IN_PLAN') {
+        setFeatureBlockedPlan(String(data.current_plan || 'Free'));
+        return;
+      }
       if (data.success) {
+        setFeatureBlockedPlan(null);
         setDeals(data.deals || []);
         setAllTasks(data.tasks || []);
         setCrmLeads(data.crm_leads || []);
@@ -501,6 +509,15 @@ export function SupabaseCrmView() {
         (t.contact_email || '').toLowerCase().includes(q)
     );
   }, [allTasks, search]);
+
+  if (featureBlockedPlan) {
+    return (
+      <PlanFeatureGateCard
+        featureName="Built-in Sales CRM Pipeline"
+        currentPlanName={featureBlockedPlan}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">

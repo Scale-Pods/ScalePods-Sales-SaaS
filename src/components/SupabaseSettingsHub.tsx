@@ -136,6 +136,7 @@ export function SupabaseSettingsHub({
             onOpenSecurityModal={onOpenSecurityModal}
             onWorkspaceRenamed={onWorkspaceRenamed}
             onSignOut={onSignOut}
+            onManageBilling={() => handleSelectSection('billing')}
           />
         )}
 

@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { BILLING_PLANS, BillingPlanConfig, BillingPlanSlug } from './plans';
 
@@ -12,6 +13,8 @@ export type SubscriptionStatus =
   | 'cancelled'
   | 'completed';
 
+export type PlanFeatureKey = 'ai_reply_copilot' | 'sales_crm' | 'webhooks_api';
+
 export interface WorkspaceSubscriptionRecord {
   workspace_id: string;
   plan_slug: BillingPlanSlug;
@@ -22,6 +25,12 @@ export interface WorkspaceSubscriptionRecord {
   current_period_start: string | null;
   current_period_end: string | null;
   cancel_at_cycle_end: boolean;
+  scheduled_plan_slug: BillingPlanSlug | null;
+  payment_method_type: string | null;
+  payment_method_label: string | null;
+  autopay_enabled: boolean;
+  retry_count: number;
+  razorpay_short_url: string | null;
   last_payment_error: string | null;
   updated_at: string;
 }
@@ -41,10 +50,18 @@ export interface WorkspaceEntitlements {
     monthly_emails_used: number;
     monthly_emails_max: number;
   };
+  over_limit_inboxes: {
+    is_over_limit: boolean;
+    active_count: number;
+    allowed_count: number;
+    paused_account_ids: string[];
+    paused_emails: string[];
+  };
   features: {
     ai_unibox_triage: boolean;
     ai_reply_copilot: boolean;
     sales_crm: boolean;
+    webhooks_api: boolean;
     priority_support: boolean;
   };
 }
@@ -96,8 +113,10 @@ export async function getWorkspaceEntitlements(
       .maybeSingle(),
     admin
       .from('email_accounts')
-      .select('id', { count: 'exact', head: true })
-      .eq('workspace_id', workspaceId),
+      .select('id, email, created_at')
+      .eq('workspace_id', workspaceId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true }),
     admin
       .from('leads')
       .select('id', { count: 'exact', head: true })
@@ -109,7 +128,7 @@ export async function getWorkspaceEntitlements(
       .gte('sent_at', monthStartIso),
   ]);
 
-  const subscription: WorkspaceSubscriptionRecord = subRes.data || {
+  const subscription: WorkspaceSubscriptionRecord = {
     workspace_id: workspaceId,
     plan_slug: 'free',
     subscription_status: 'free',
@@ -119,13 +138,27 @@ export async function getWorkspaceEntitlements(
     current_period_start: null,
     current_period_end: null,
     cancel_at_cycle_end: false,
+    scheduled_plan_slug: null,
+    payment_method_type: null,
+    payment_method_label: null,
+    autopay_enabled: true,
+    retry_count: 0,
+    razorpay_short_url: null,
     last_payment_error: null,
     updated_at: now.toISOString(),
+    ...(subRes.data || {}),
   };
 
   const subscribedPlan = BILLING_PLANS[subscription.plan_slug] || BILLING_PLANS.free;
   const hasPaidEntitlement = ENTITLED_STATUSES.has(subscription.subscription_status);
   const effectivePlan = hasPaidEntitlement ? subscribedPlan : BILLING_PLANS.free;
+
+  const inboxRows = (inboxRes.data || []) as Array<{ id: string; email: string }>;
+  const inboxesUsed = inboxRows.length;
+  const pausedAccounts =
+    effectivePlan.maxInboxes !== -1 && inboxesUsed > effectivePlan.maxInboxes
+      ? inboxRows.slice(effectivePlan.maxInboxes)
+      : [];
 
   return {
     workspace_id: workspaceId,
@@ -135,17 +168,25 @@ export async function getWorkspaceEntitlements(
     is_grace_period: subscription.subscription_status === 'pending',
     is_halted: subscription.subscription_status === 'halted',
     usage: {
-      inboxes_used: inboxRes.count || 0,
+      inboxes_used: inboxesUsed,
       inboxes_max: effectivePlan.maxInboxes,
       active_leads_used: leadRes.count || 0,
       active_leads_max: effectivePlan.maxActiveLeads,
       monthly_emails_used: sentRes.count || 0,
       monthly_emails_max: effectivePlan.maxMonthlyEmails,
     },
+    over_limit_inboxes: {
+      is_over_limit: pausedAccounts.length > 0,
+      active_count: inboxesUsed,
+      allowed_count: effectivePlan.maxInboxes,
+      paused_account_ids: pausedAccounts.map((a) => a.id),
+      paused_emails: pausedAccounts.map((a) => a.email),
+    },
     features: {
       ai_unibox_triage: effectivePlan.features.aiUniboxTriage,
       ai_reply_copilot: effectivePlan.features.aiReplyCopilot,
       sales_crm: effectivePlan.features.salesCrm,
+      webhooks_api: effectivePlan.features.webhooksApi,
       priority_support: effectivePlan.features.prioritySupport,
     },
   };
@@ -201,4 +242,72 @@ export async function canDispatchForWorkspace(
     };
   }
   return { allowed: true };
+}
+
+/**
+ * Returns null if all workspace inboxes are within plan limits, or the oldest allowed IDs + paused IDs when over limit.
+ */
+export async function getDispatchInboxPolicyForWorkspace(workspaceId: string): Promise<{
+  allowedAccountIds: Set<string> | null;
+  pausedAccountIds: Set<string>;
+  pausedEmails: string[];
+  maxInboxes: number;
+}> {
+  const ent = await getWorkspaceEntitlements(workspaceId);
+  const maxInboxes = ent.usage.inboxes_max;
+  if (maxInboxes === -1 || !ent.over_limit_inboxes.is_over_limit) {
+    return {
+      allowedAccountIds: null,
+      pausedAccountIds: new Set<string>(),
+      pausedEmails: [],
+      maxInboxes,
+    };
+  }
+
+  const admin = createAdminClient();
+  const { data: rows } = await admin
+    .from('email_accounts')
+    .select('id, email')
+    .eq('workspace_id', workspaceId)
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true });
+
+  const all = (rows || []) as Array<{ id: string; email: string }>;
+  const allowed = all.slice(0, maxInboxes);
+  const paused = all.slice(maxInboxes);
+
+  return {
+    allowedAccountIds: new Set(allowed.map((a) => a.id)),
+    pausedAccountIds: new Set(paused.map((a) => a.id)),
+    pausedEmails: paused.map((a) => a.email),
+    maxInboxes,
+  };
+}
+
+const FEATURE_LABELS: Record<PlanFeatureKey, string> = {
+  ai_reply_copilot: 'AI Reply Copilot & Composer',
+  sales_crm: 'Built-in Sales CRM Pipeline',
+  webhooks_api: 'Outgoing Webhooks & API',
+};
+
+export async function requirePlanFeature(
+  workspaceId: string,
+  feature: PlanFeatureKey
+): Promise<NextResponse | null> {
+  const ent = await getWorkspaceEntitlements(workspaceId);
+  if (ent.features[feature]) {
+    return null;
+  }
+
+  return NextResponse.json(
+    {
+      success: false,
+      code: 'FEATURE_NOT_IN_PLAN',
+      feature,
+      current_plan: ent.effective_plan.slug,
+      required_plan: 'pro_monthly',
+      error: `${FEATURE_LABELS[feature]} requires the Pro or Enterprise plan (currently on ${ent.effective_plan.name}). Upgrade in Billing & Plans to unlock.`,
+    },
+    { status: 403 }
+  );
 }
