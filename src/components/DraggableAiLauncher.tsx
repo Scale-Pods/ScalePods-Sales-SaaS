@@ -4,10 +4,28 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ScalePodsTooltip } from '@/components/ui/Tooltip';
 import { ScalePodsNeuralPulse } from '@/components/ui/animations';
 
-const POS_STORAGE_KEY = 'scalepods_ai_launcher_pos_v1';
-const LAUNCHER_SIZE = 54;
+const POS_STORAGE_KEY = 'scalepods_ai_launcher_pos_v2';
+const LAUNCHER_SIZE = 52;
 const VIEWPORT_MARGIN = 16;
 const DRAG_THRESHOLD_PX = 5;
+
+interface EdgeAnchor {
+  anchorX: 'left' | 'right';
+  offsetX: number;
+  anchorY: 'top' | 'bottom';
+  offsetY: number;
+}
+
+function getDefaultAnchor(): EdgeAnchor {
+  const desktopOffsetLeft =
+    typeof window !== 'undefined' && window.innerWidth >= 768 ? 78 : VIEWPORT_MARGIN;
+  return {
+    anchorX: 'left',
+    offsetX: desktopOffsetLeft,
+    anchorY: 'bottom',
+    offsetY: 20,
+  };
+}
 
 function clampPosition(x: number, y: number): { x: number; y: number } {
   if (typeof window === 'undefined') return { x: 0, y: 0 };
@@ -17,6 +35,36 @@ function clampPosition(x: number, y: number): { x: number; y: number } {
     x: Math.round(Math.min(maxX, Math.max(VIEWPORT_MARGIN, x))),
     y: Math.round(Math.min(maxY, Math.max(VIEWPORT_MARGIN, y))),
   };
+}
+
+function resolveAnchorToXY(anchor: EdgeAnchor): { x: number; y: number } {
+  if (typeof window === 'undefined') return { x: 0, y: 0 };
+  const rawX =
+    anchor.anchorX === 'left'
+      ? anchor.offsetX
+      : window.innerWidth - LAUNCHER_SIZE - anchor.offsetX;
+  const rawY =
+    anchor.anchorY === 'top'
+      ? anchor.offsetY
+      : window.innerHeight - LAUNCHER_SIZE - anchor.offsetY;
+  return clampPosition(rawX, rawY);
+}
+
+function xyToEdgeAnchor(x: number, y: number): EdgeAnchor {
+  if (typeof window === 'undefined') return getDefaultAnchor();
+  const centerX = x + LAUNCHER_SIZE / 2;
+  const centerY = y + LAUNCHER_SIZE / 2;
+  const anchorX: 'left' | 'right' = centerX <= window.innerWidth / 2 ? 'left' : 'right';
+  const anchorY: 'top' | 'bottom' = centerY <= window.innerHeight / 2 ? 'top' : 'bottom';
+  const offsetX =
+    anchorX === 'left'
+      ? Math.max(VIEWPORT_MARGIN, Math.round(x))
+      : Math.max(VIEWPORT_MARGIN, Math.round(window.innerWidth - LAUNCHER_SIZE - x));
+  const offsetY =
+    anchorY === 'top'
+      ? Math.max(VIEWPORT_MARGIN, Math.round(y))
+      : Math.max(VIEWPORT_MARGIN, Math.round(window.innerHeight - LAUNCHER_SIZE - y));
+  return { anchorX, offsetX, anchorY, offsetY };
 }
 
 export interface DraggableAiLauncherProps {
@@ -31,8 +79,10 @@ export function DraggableAiLauncher({
   onToggle,
 }: DraggableAiLauncherProps) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [tooltipSide, setTooltipSide] = useState<'left' | 'right'>('right');
   const [isDragging, setIsDragging] = useState(false);
 
+  const anchorRef = useRef<EdgeAnchor>(getDefaultAnchor());
   const posRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragStateRef = useRef<{
     pointerId: number;
@@ -44,40 +94,43 @@ export function DraggableAiLauncher({
   } | null>(null);
 
   useEffect(() => {
-    const defaultPos = () =>
-      clampPosition(window.innerWidth - LAUNCHER_SIZE - 22, window.innerHeight - LAUNCHER_SIZE - 22);
-
+    let initialAnchor = getDefaultAnchor();
     try {
       const raw = localStorage.getItem(POS_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
-          const clamped = clampPosition(parsed.x, parsed.y);
-          posRef.current = clamped;
-          setPos(clamped);
-        } else {
-          const d = defaultPos();
-          posRef.current = d;
-          setPos(d);
+        if (
+          (parsed?.anchorX === 'left' || parsed?.anchorX === 'right') &&
+          (parsed?.anchorY === 'top' || parsed?.anchorY === 'bottom') &&
+          typeof parsed?.offsetX === 'number' &&
+          typeof parsed?.offsetY === 'number'
+        ) {
+          initialAnchor = parsed;
         }
-      } else {
-        const d = defaultPos();
-        posRef.current = d;
-        setPos(d);
       }
     } catch {
-      const d = defaultPos();
-      posRef.current = d;
-      setPos(d);
+      initialAnchor = getDefaultAnchor();
     }
 
-    const handleResize = () => {
-      const clamped = clampPosition(posRef.current.x, posRef.current.y);
-      posRef.current = clamped;
-      setPos(clamped);
+    anchorRef.current = initialAnchor;
+    const synced = resolveAnchorToXY(initialAnchor);
+    posRef.current = synced;
+    setPos(synced);
+    setTooltipSide(initialAnchor.anchorX === 'left' ? 'right' : 'left');
+
+    const handleViewportSync = () => {
+      const next = resolveAnchorToXY(anchorRef.current);
+      posRef.current = next;
+      setPos(next);
+      setTooltipSide(anchorRef.current.anchorX === 'left' ? 'right' : 'left');
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+
+    window.addEventListener('resize', handleViewportSync);
+    window.visualViewport?.addEventListener('resize', handleViewportSync);
+    return () => {
+      window.removeEventListener('resize', handleViewportSync);
+      window.visualViewport?.removeEventListener('resize', handleViewportSync);
+    };
   }, []);
 
   if (!pos) return null;
@@ -121,12 +174,27 @@ export function DraggableAiLauncher({
     setIsDragging(false);
 
     if (st.hasDragged) {
+      const nextAnchor = xyToEdgeAnchor(posRef.current.x, posRef.current.y);
+      anchorRef.current = nextAnchor;
+      setTooltipSide(nextAnchor.anchorX === 'left' ? 'right' : 'left');
       try {
-        localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(posRef.current));
+        localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(nextAnchor));
       } catch {}
     } else {
       onToggle();
     }
+  };
+
+  const handleDoubleClick = () => {
+    const def = getDefaultAnchor();
+    anchorRef.current = def;
+    const synced = resolveAnchorToXY(def);
+    posRef.current = synced;
+    setPos(synced);
+    setTooltipSide('right');
+    try {
+      localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(def));
+    } catch {}
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -137,7 +205,10 @@ export function DraggableAiLauncher({
   };
 
   return (
-    <ScalePodsTooltip content="ScalePods AI Copilot (Drag to move)" side="left">
+    <ScalePodsTooltip
+      content="ScalePods AI Copilot (Drag to move • Double-click resets bottom-left)"
+      side={tooltipSide}
+    >
       <button
         type="button"
         data-testid="draggable-ai-launcher"
@@ -147,6 +218,7 @@ export function DraggableAiLauncher({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onDoubleClick={handleDoubleClick}
         onKeyDown={handleKeyDown}
         style={{
           width: `${LAUNCHER_SIZE}px`,
@@ -164,11 +236,10 @@ export function DraggableAiLauncher({
             : 'bg-[#101013] border-white/[0.14] hover:border-blue-500/50 hover:bg-[#16161A]'
         } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
-        {/* Subtle Pod orbital halo */}
         {isStreaming ? (
-          <ScalePodsNeuralPulse size={38} className="text-blue-400" />
+          <ScalePodsNeuralPulse size={36} className="text-blue-400" />
         ) : (
-          <span className="relative flex items-center justify-center w-10 h-10">
+          <span className="relative flex items-center justify-center w-9 h-9">
             <span
               aria-hidden="true"
               className="absolute inset-0 rounded-full border border-blue-500/30 sp-status-breathe"
@@ -177,7 +248,7 @@ export function DraggableAiLauncher({
               src="/brand/scalepods-icon.png"
               alt="ScalePods AI"
               draggable={false}
-              className="w-7 h-7 object-contain pointer-events-none rounded-md"
+              className="w-6 h-6 object-contain pointer-events-none rounded-md"
             />
           </span>
         )}

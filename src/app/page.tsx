@@ -996,7 +996,7 @@ function DashboardContent() {
             )}
 
             {activeTab === 'settings' && (
-              <div className="max-w-7xl mx-auto">
+              <div className="w-full max-w-[1440px] mx-auto">
                 <SupabaseSettingsHub
                   initialSection={settingsSection}
                   accounts={accounts}

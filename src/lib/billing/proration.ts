@@ -64,12 +64,12 @@ export async function calculatePlanChangePreview(
       ? periodStartIso
       : monthStartIso;
 
-  const [sentRes, creditRes, profileRes] = await Promise.all([
+  const [quotaRes, creditRes, profileRes] = await Promise.all([
     admin
-      .from('sent_emails')
-      .select('id', { count: 'exact', head: true })
+      .from('workspace_quotas')
+      .select('monthly_sends_used')
       .eq('workspace_id', workspaceId)
-      .gte('sent_at', usageWindowStartIso),
+      .maybeSingle(),
     admin
       .from('credit_transactions')
       .select('amount')
@@ -83,7 +83,7 @@ export async function calculatePlanChangePreview(
       .maybeSingle(),
   ]);
 
-  const emailsUsed = sentRes.count || 0;
+  const emailsUsed = Number(quotaRes.data?.monthly_sends_used || 0);
   const creditsUsed = (creditRes.data || []).reduce(
     (sum: number, row: any) => sum + Math.max(0, Number(row.amount || 0)),
     0

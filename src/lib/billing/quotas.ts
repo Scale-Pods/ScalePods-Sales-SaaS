@@ -101,11 +101,8 @@ export async function getWorkspaceEntitlements(
 ): Promise<WorkspaceEntitlements> {
   const admin = createAdminClient();
   const now = new Date();
-  const monthStartIso = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)
-  ).toISOString();
 
-  const [subRes, inboxRes, leadRes, sentRes] = await Promise.all([
+  const [subRes, inboxRes, leadRes, quotaRes] = await Promise.all([
     admin
       .from('workspace_subscriptions')
       .select('*')
@@ -122,10 +119,10 @@ export async function getWorkspaceEntitlements(
       .select('id', { count: 'exact', head: true })
       .eq('workspace_id', workspaceId),
     admin
-      .from('sent_emails')
-      .select('id', { count: 'exact', head: true })
+      .from('workspace_quotas')
+      .select('monthly_sends_used')
       .eq('workspace_id', workspaceId)
-      .gte('sent_at', monthStartIso),
+      .maybeSingle(),
   ]);
 
   const subscription: WorkspaceSubscriptionRecord = {
@@ -172,7 +169,7 @@ export async function getWorkspaceEntitlements(
       inboxes_max: effectivePlan.maxInboxes,
       active_leads_used: leadRes.count || 0,
       active_leads_max: effectivePlan.maxActiveLeads,
-      monthly_emails_used: sentRes.count || 0,
+      monthly_emails_used: Number(quotaRes.data?.monthly_sends_used || 0),
       monthly_emails_max: effectivePlan.maxMonthlyEmails,
     },
     over_limit_inboxes: {

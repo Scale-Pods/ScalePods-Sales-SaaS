@@ -22,6 +22,7 @@ import {
   Lock,
   CheckCircle2,
   XCircle,
+  Minus,
 } from 'lucide-react';
 
 declare global {
@@ -45,6 +46,13 @@ interface BillingPlan {
   maxActiveLeads: number;
   maxMonthlyEmails: number;
   monthlyCredits?: number;
+  features?: {
+    aiUniboxTriage: boolean;
+    aiReplyCopilot: boolean;
+    salesCrm: boolean;
+    webhooksApi: boolean;
+    prioritySupport: boolean;
+  };
   highlights: string[];
 }
 
@@ -128,33 +136,53 @@ const PLAN_VISUALS: Record<
   PlanSlug,
   {
     Icon: React.ElementType;
+    tagline: string;
     badgeClass: string;
     iconClass: string;
-    cardHighlight?: string;
+    topBarClass: string;
+    cardClass: string;
+    ctaClass: string;
     pill?: string;
   }
 > = {
   free: {
     Icon: Shield,
-    badgeClass: 'bg-zinc-800/80 text-zinc-300 border-zinc-700',
+    tagline: 'Solo evaluation & light testing',
+    badgeClass: 'bg-zinc-800/90 text-zinc-200 border-zinc-700/80',
     iconClass: 'text-zinc-300',
+    topBarClass: 'from-zinc-500/40 via-zinc-600/20 to-transparent',
+    cardClass: 'bg-[#101014] border-white/[0.08] hover:border-white/[0.15]',
+    ctaClass: 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-white/[0.08]',
   },
   basic_monthly: {
     Icon: Zap,
-    badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+    tagline: 'Multi-inbox outbound starter',
+    badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/35',
     iconClass: 'text-blue-400',
+    topBarClass: 'from-blue-500/70 via-cyan-500/30 to-transparent',
+    cardClass: 'bg-gradient-to-b from-blue-950/20 via-[#101014] to-[#101014] border-blue-500/25 hover:border-blue-400/45',
+    ctaClass: 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-500/20',
   },
   pro_monthly: {
     Icon: Rocket,
-    badgeClass: 'bg-gradient-to-r from-indigo-500/25 to-violet-500/25 text-indigo-200 border-indigo-400/40',
-    iconClass: 'text-indigo-400',
-    cardHighlight: 'border-indigo-500/40 bg-indigo-950/10',
+    tagline: 'Full AI Copilot, Sales CRM & API',
+    badgeClass: 'bg-gradient-to-r from-indigo-500/25 to-violet-500/25 text-indigo-200 border-indigo-400/45',
+    iconClass: 'text-indigo-300',
+    topBarClass: 'from-indigo-500 via-violet-500 to-blue-500',
+    cardClass:
+      'bg-gradient-to-b from-indigo-950/35 via-[#111118] to-[#101014] border-indigo-500/45 ring-1 ring-indigo-500/25 shadow-lg shadow-indigo-950/30 hover:border-indigo-400/70',
+    ctaClass: 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white shadow-md shadow-indigo-500/25',
     pill: 'Most Popular',
   },
   enterprise_monthly: {
     Icon: Crown,
-    badgeClass: 'bg-gradient-to-r from-emerald-500/20 to-amber-500/20 text-amber-200 border-amber-400/35',
+    tagline: 'Unlimited inboxes & agency scale',
+    badgeClass: 'bg-gradient-to-r from-amber-500/20 to-emerald-500/20 text-amber-200 border-amber-400/40',
     iconClass: 'text-amber-300',
+    topBarClass: 'from-amber-400/80 via-emerald-400/50 to-transparent',
+    cardClass:
+      'bg-gradient-to-b from-amber-950/20 via-[#101214] to-[#101014] border-amber-500/30 hover:border-amber-400/55',
+    ctaClass: 'bg-gradient-to-r from-amber-500 to-emerald-500 hover:from-amber-400 hover:to-emerald-400 text-zinc-950 font-bold shadow-md shadow-amber-500/20',
   },
 };
 
@@ -844,7 +872,7 @@ export function SupabaseBillingView() {
       </div>
 
       {/* Plan Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
         {plans.map((plan) => {
           const visual = PLAN_VISUALS[plan.slug] || PLAN_VISUALS.free;
           const PlanIcon = visual.Icon;
@@ -853,49 +881,121 @@ export function SupabaseBillingView() {
           const isUpgrade = hasActivePaidSub && plan.rank > currentRank;
           const isDowngrade = hasActivePaidSub && plan.rank < currentRank;
           const isAnnualPreview = billingInterval === 'annual' && plan.slug !== 'free';
+          const displayPrice = isAnnualPreview
+            ? `₹${plan.annualPriceInr ?? plan.priceInr}`
+            : `₹${plan.priceInr}`;
+          const displayUnit = isAnnualPreview ? '/ year' : '/ month';
+          const features = plan.features || {
+            aiUniboxTriage: true,
+            aiReplyCopilot: plan.rank >= 2,
+            salesCrm: plan.rank >= 2,
+            webhooksApi: plan.rank >= 2,
+            prioritySupport: plan.rank >= 3,
+          };
 
           return (
             <div
               key={plan.slug}
-              className={`p-5 rounded-xl border flex flex-col justify-between gap-4 transition-colors ${
+              className={`relative overflow-hidden rounded-2xl border p-6 flex flex-col justify-between gap-5 transition-all duration-200 hover:-translate-y-0.5 ${
                 isCurrent
-                  ? 'bg-blue-950/20 border-blue-500/45'
-                  : visual.cardHighlight || 'bg-[#101013] border-white/[0.08]'
+                  ? 'bg-gradient-to-b from-blue-950/35 via-[#11131a] to-[#101014] border-blue-500/60 ring-1 ring-blue-500/30 shadow-lg shadow-blue-950/25'
+                  : visual.cardClass
               }`}
             >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${visual.badgeClass}`}
-                  >
-                    <PlanIcon className={`w-3.5 h-3.5 ${visual.iconClass}`} />
-                    <span>{plan.name}</span>
-                  </span>
-                  {isCurrent ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-600/20 text-blue-300 border border-blue-500/30">
-                      Current
-                    </span>
-                  ) : visual.pill ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 text-indigo-200 border border-indigo-400/35">
-                      {visual.pill}
-                    </span>
-                  ) : null}
-                </div>
+              {/* Top Tier Accent Hairline */}
+              <div className={`absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r ${visual.topBarClass}`} />
 
-                <div>
-                  <div className="text-2xl font-bold text-white">
-                    {isAnnualPreview ? plan.annualPriceLabel || plan.priceLabel : plan.priceLabel}
+              <div className="space-y-4">
+                {/* Header & Badge */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${visual.badgeClass}`}
+                    >
+                      <PlanIcon className={`w-3.5 h-3.5 ${visual.iconClass}`} />
+                      <span>{plan.name}</span>
+                    </span>
+                    {isCurrent ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/20 text-blue-200 border border-blue-400/40">
+                        Active Plan
+                      </span>
+                    ) : visual.pill ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/25 text-indigo-100 border border-indigo-400/45 shadow-sm">
+                        {visual.pill}
+                      </span>
+                    ) : null}
                   </div>
-                  {isAnnualPreview && (
-                    <div className="text-[11px] text-amber-300/90 mt-0.5">Annual plans coming soon</div>
-                  )}
+                  <p className="text-[11px] text-zinc-400">{visual.tagline}</p>
                 </div>
 
-                <ul className="space-y-1.5 text-xs text-zinc-300">
-                  {plan.highlights.map((item) => (
-                    <li key={item} className="flex items-start gap-2">
-                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{item}</span>
+                {/* Price */}
+                <div className="pb-4 border-b border-white/[0.07]">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-3xl font-bold tracking-tight text-white tabular-nums">
+                      {displayPrice}
+                    </span>
+                    <span className="text-xs text-zinc-400 font-medium">{displayUnit}</span>
+                  </div>
+                  <div className="text-[11px] mt-1">
+                    {isAnnualPreview ? (
+                      <span className="text-amber-300/90 font-medium">Annual plans launching soon</span>
+                    ) : plan.slug === 'free' ? (
+                      <span className="text-zinc-500">Free forever • No card required</span>
+                    ) : (
+                      <span className="text-zinc-400">GST tax invoice included</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Quota Specs */}
+                <div className="grid grid-cols-3 gap-1.5 text-center">
+                  <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.05]">
+                    <div className="text-xs font-bold text-white font-mono">
+                      {plan.maxInboxes === -1 ? '∞' : plan.maxInboxes}
+                    </div>
+                    <div className="text-[10px] text-zinc-500">Inboxes</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.05]">
+                    <div className="text-xs font-bold text-white font-mono">
+                      {plan.maxActiveLeads >= 1000
+                        ? `${plan.maxActiveLeads / 1000}K`
+                        : plan.maxActiveLeads}
+                    </div>
+                    <div className="text-[10px] text-zinc-500">Leads</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.05]">
+                    <div className="text-xs font-bold text-white font-mono">
+                      {plan.maxMonthlyEmails >= 1000
+                        ? `${plan.maxMonthlyEmails / 1000}K`
+                        : plan.maxMonthlyEmails}
+                    </div>
+                    <div className="text-[10px] text-zinc-500">Emails/mo</div>
+                  </div>
+                </div>
+
+                {/* Capability Matrix */}
+                <ul className="space-y-2 text-xs pt-1">
+                  {[
+                    { label: 'AI Unibox Reply Triage', enabled: features.aiUniboxTriage },
+                    { label: 'AI Reply Copilot & Composer', enabled: features.aiReplyCopilot },
+                    { label: 'Built-in Sales CRM Pipeline', enabled: features.salesCrm },
+                    { label: 'Outgoing Webhooks & API', enabled: features.webhooksApi },
+                    { label: 'Priority SLA Support', enabled: features.prioritySupport },
+                  ].map((cap) => (
+                    <li
+                      key={cap.label}
+                      className={`flex items-center gap-2 ${
+                        cap.enabled ? 'text-zinc-200' : 'text-zinc-600'
+                      }`}
+                    >
+                      {cap.enabled ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      ) : (
+                        <Minus className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
+                      )}
+                      <span className={cap.enabled ? '' : 'line-through decoration-zinc-700/70'}>
+                        {cap.label}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -905,23 +1005,25 @@ export function SupabaseBillingView() {
                 <button
                   type="button"
                   disabled
-                  className="w-full py-2 rounded-lg text-xs font-semibold bg-zinc-900 border border-zinc-800 text-zinc-500 cursor-not-allowed"
+                  className="w-full py-2.5 rounded-xl text-xs font-semibold bg-zinc-900 border border-zinc-800 text-zinc-500 cursor-not-allowed"
                 >
                   Annual Coming Soon
                 </button>
               ) : plan.slug === 'free' && !hasActivePaidSub ? (
-                <div className="text-[11px] text-zinc-500 text-center py-1.5">Default Tier</div>
+                <div className="w-full py-2.5 rounded-xl text-xs font-medium text-zinc-400 bg-white/[0.03] border border-white/[0.06] text-center">
+                  Current Baseline Tier
+                </div>
               ) : isOwner ? (
                 <button
                   type="button"
                   disabled={isCurrent || busyPlan === plan.slug || loadingPreview}
                   onClick={() => handlePlanAction(plan)}
-                  className={`w-full py-2 rounded-lg text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                  className={`w-full py-2.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5 ${
                     isCurrent
-                      ? 'bg-zinc-800 text-zinc-400 cursor-default'
+                      ? 'bg-white/[0.06] border border-white/[0.1] text-zinc-400 cursor-default'
                       : isDowngrade
                       ? 'bg-[#18181c] hover:bg-zinc-800 border border-white/[0.12] text-zinc-200 disabled:opacity-50'
-                      : 'bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50'
+                      : `${visual.ctaClass} disabled:opacity-50`
                   }`}
                 >
                   {!isCurrent && !isDowngrade && <Sparkles className="w-3.5 h-3.5" />}
@@ -929,7 +1031,7 @@ export function SupabaseBillingView() {
                     {busyPlan === plan.slug
                       ? 'Processing...'
                       : isCurrent
-                      ? 'Active Plan'
+                      ? 'Current Plan'
                       : isUpgrade
                       ? `Upgrade to ${plan.name}`
                       : isDowngrade
@@ -940,7 +1042,7 @@ export function SupabaseBillingView() {
                   </span>
                 </button>
               ) : (
-                <div className="text-[11px] text-zinc-500 text-center py-1.5">
+                <div className="text-[11px] text-zinc-500 text-center py-2">
                   Owner required to change plan
                 </div>
               )}

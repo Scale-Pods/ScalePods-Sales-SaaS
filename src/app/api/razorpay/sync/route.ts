@@ -82,6 +82,7 @@ export async function POST(request: NextRequest) {
 
     // Backfill recent paid invoices & payment method label safely
     let paymentMethodUpdates: Record<string, any> = {};
+    let backfilledCount = 0;
     try {
       const invRes: any = await razorpay.invoices.all({
         subscription_id: subRow.razorpay_subscription_id,
@@ -102,6 +103,7 @@ export async function POST(request: NextRequest) {
               ? new Date(Number(inv.paid_at) * 1000).toISOString()
               : undefined,
           });
+          backfilledCount++;
           if (!paymentMethodUpdates.payment_method_type && inv.payment_id) {
             try {
               const p: any = await razorpay.payments.fetch(inv.payment_id);
@@ -120,6 +122,27 @@ export async function POST(request: NextRequest) {
       }
     } catch {
       // ignore if invoices endpoint returns empty or unavailable in sandbox
+    }
+
+    // Reconcile initial charge invoice if Razorpay paid_count > 0 but no workspace invoice row exists yet
+    if (backfilledCount === 0 && Number(fetched?.paid_count || 0) > 0) {
+      const { count: existingInvCount } = await admin
+        .from('workspace_invoices')
+        .select('id', { count: 'exact', head: true })
+        .eq('workspace_id', workspace.id);
+      if ((existingInvCount || 0) === 0) {
+        const reconciledSlug = rawPlanSlug !== 'free' ? rawPlanSlug : subRow.plan_slug;
+        await upsertWorkspaceInvoice({
+          workspaceId: workspace.id,
+          planSlug: reconciledSlug,
+          razorpayInvoiceId: `sync_${subRow.razorpay_subscription_id}_1`,
+          status: 'paid',
+          hostedUrl: fetched?.short_url || null,
+          issuedAtIso: fetched?.current_start
+            ? new Date(Number(fetched.current_start) * 1000).toISOString()
+            : new Date().toISOString(),
+        });
+      }
     }
 
     await admin

@@ -317,7 +317,13 @@ function resolveFieldValue(
 
   if (sender) {
     if (canonicalKey === 'signature') {
-      return sender.signature_html ? String(sender.signature_html).trim() : '';
+      const explicitSig = sender.signature_html ? String(sender.signature_html).trim() : '';
+      if (explicitSig) return explicitSig;
+      const fallbackName = [sender.sender_first_name, sender.sender_last_name]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      return fallbackName || (sender.display_name ? String(sender.display_name).trim() : '');
     }
     if (canonicalKey === 'physical_address') {
       return sender.physical_address ? String(sender.physical_address).trim() : '';
@@ -375,7 +381,7 @@ export function renderEmailTemplate(
   // so `|` inside {{first_name | "there"}} never collides with `{opt1|opt2}` spintax matching.
   const variablesResolved = template.replace(
     /\{\{(?!\s*RANDOM\s*\|)([^{}]+)\}\}/gi,
-    (_, innerExpr: string) => {
+    (match, innerExpr: string, offset: number, fullStr: string) => {
       const pipeIdx = innerExpr.indexOf('|');
       let rawKey = innerExpr.trim();
       let fallback = '';
@@ -390,7 +396,16 @@ export function renderEmailTemplate(
         fallback = rawFallback.replace(/^["'](.*)["']$/, '$1').trim();
       }
 
-      const resolved = resolveFieldValue(lead, rawKey, sender);
+      let resolved = resolveFieldValue(lead, rawKey, sender);
+      if (resolved && normalizeVariableKey(rawKey) === 'signature') {
+        const beforeText = fullStr.slice(Math.max(0, offset - 80), offset);
+        const signoffMatch = beforeText.match(/(?:^|\n)\s*(Best|Regards|Warm regards|Thanks|Thank you|Sincerely|Cheers)[,!]?\s*$/i);
+        if (signoffMatch) {
+          const signoffWord = signoffMatch[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const dupPrefixRe = new RegExp(`^\\s*${signoffWord}[,!]?\\s*(?:<br\\s*\\/?>|\\r?\\n)+`, 'i');
+          resolved = resolved.replace(dupPrefixRe, '').trim();
+        }
+      }
       return resolved !== '' ? resolved : fallback;
     }
   );

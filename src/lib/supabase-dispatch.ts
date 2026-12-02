@@ -906,6 +906,17 @@ export async function runDispatchPass(
           campaignTrackClicks: campaign.track_clicks,
         });
 
+        // Preserve email line breaks visually in HTML mode, or flatten <br> tags in plaintext mode
+        if (!trackingFlags.isPlaintext) {
+          if (!/<(p|div|table|ul|ol|blockquote|h[1-6])\b/i.test(body)) {
+            body = body.replace(/(<br\s*\/?>)?\r?\n/gi, (_m, existingBr) =>
+              existingBr ? `${existingBr}\n` : '<br />\n'
+            );
+          }
+        } else {
+          body = body.replace(/<br\s*\/?>/gi, '\n').replace(/<\/?(p|div)[^>]*>/gi, '\n');
+        }
+
         // Open tracking pixel injection (only for HTML emails when track_opens is true)
         if (trackingFlags.applyOpenTracking) {
           try {
