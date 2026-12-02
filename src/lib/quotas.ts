@@ -5,6 +5,7 @@
 
 import { createAdminClient } from './supabase/admin';
 import { queryInChunks } from './chunked-supabase';
+import { assertCanAddInbox, getWorkspaceEntitlements } from './billing/quotas';
 
 export interface WorkspaceQuotaRecord {
   workspace_id: string;
@@ -116,24 +117,7 @@ export async function getWorkspaceQuota(workspaceId: string): Promise<WorkspaceQ
  * Verifies whether an additional email account can be connected under plan quotas.
  */
 export async function checkCanAddEmailAccount(workspaceId: string): Promise<void> {
-  const quota = await getWorkspaceQuota(workspaceId);
-  const admin = createAdminClient();
-
-  const { count, error } = await admin
-    .from('email_accounts')
-    .select('id', { count: 'exact', head: true })
-    .eq('workspace_id', workspaceId);
-
-  if (error) throw new Error(error.message);
-
-  const currentCount = count || 0;
-  if (currentCount >= quota.max_email_accounts) {
-    const err: any = new Error(
-      `Plan quota reached: You have connected ${currentCount}/${quota.max_email_accounts} inboxes on the ${quota.plan_tier.toUpperCase()} plan. Upgrade plan to connect more inboxes.`
-    );
-    err.statusCode = 402;
-    throw err;
-  }
+  await assertCanAddInbox(workspaceId);
 }
 
 export interface LeadQuotaStatus {
@@ -160,24 +144,15 @@ export interface LeadQuotaEnforcementResult extends LeadQuotaPreviewResult {
  * Returns live workspace lead usage and remaining lead capacity.
  */
 export async function getWorkspaceLeadQuotaStatus(workspaceId: string): Promise<LeadQuotaStatus> {
-  const quota = await getWorkspaceQuota(workspaceId);
-  const admin = createAdminClient();
-
-  const { count, error } = await admin
-    .from('leads')
-    .select('id', { count: 'exact', head: true })
-    .eq('workspace_id', workspaceId);
-
-  if (error) throw new Error(error.message);
-
-  const currentLeads = count || 0;
-  const maxLeads = Math.max(0, Number(quota.max_active_leads || 0));
+  const ent = await getWorkspaceEntitlements(workspaceId);
+  const currentLeads = ent.usage.active_leads_used;
+  const maxLeads = Math.max(0, Number(ent.usage.active_leads_max || 0));
 
   return {
     current_leads: currentLeads,
     max_leads: maxLeads,
     remaining_leads: Math.max(0, maxLeads - currentLeads),
-    plan_tier: quota.plan_tier,
+    plan_tier: ent.effective_plan.slug,
   };
 }
 

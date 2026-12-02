@@ -189,7 +189,11 @@ export async function POST(request: NextRequest) {
     console.error('Error connecting email account:', err);
     const statusCode = err?.statusCode || 500;
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to connect email account' },
+      {
+        success: false,
+        ...(err?.code ? { code: err.code } : {}),
+        error: err?.message || 'Failed to connect email account',
+      },
       { status: statusCode }
     );
   }

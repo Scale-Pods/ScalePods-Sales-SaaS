@@ -75,6 +75,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/api/unsubscribe') ||
     pathname.startsWith('/api/t/') || // Public email open pixel & click redirect endpoints
     pathname.startsWith('/api/cron/') || // Protected by constant-time CRON_SECRET Bearer check
+    pathname === '/api/razorpay/webhook' || // Protected by constant-time X-Razorpay-Signature HMAC
     pathname === '/api/campaigns/dispatch' || // Has internal CRON_SECRET & Bearer auth validation
     pathname === '/api/sync/replies' || // Has internal CRON_SECRET & Bearer auth validation
     pathname.startsWith('/_next') ||

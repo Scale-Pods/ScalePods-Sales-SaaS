@@ -105,6 +105,7 @@ const SETTINGS_TAB_MAP: Record<string, SettingsSection> = {
   health: 'health',
   activity: 'activity',
   audit: 'activity',
+  billing: 'billing',
   settings: 'profile',
 };
 
@@ -122,6 +123,7 @@ const CORE_TABS: TabView[] = [
 
 const VALID_SETTINGS_SECTIONS: SettingsSection[] = [
   'profile',
+  'billing',
   'notifications',
   'team',
   'blocklist',

@@ -11,17 +11,20 @@ import {
   Webhook,
   Activity,
   History,
+  CreditCard,
 } from 'lucide-react';
 import { SupabaseProfileView } from '@/components/SupabaseProfileView';
 import { SupabaseTeamView } from '@/components/SupabaseTeamView';
 import { SupabaseBlocklistView } from '@/components/SupabaseBlocklistView';
 import { SupabaseWebhooksView } from '@/components/SupabaseWebhooksView';
+import { SupabaseBillingView } from '@/components/SupabaseBillingView';
 import { MailboxHealth } from '@/components/MailboxHealth';
 import { ActivityLog, SecurityAuditLog } from '@/components/ActivityLog';
 import { ConnectedAccount, OutreachLog } from '@/lib/types';
 
 export type SettingsSection =
   | 'profile'
+  | 'billing'
   | 'notifications'
   | 'team'
   | 'blocklist'
@@ -52,6 +55,7 @@ const SETTINGS_NAV: Array<{
   icon: React.ElementType;
 }> = [
   { id: 'profile', label: 'Account & Profile', icon: User },
+  { id: 'billing', label: 'Billing & Plans', icon: CreditCard },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'team', label: 'Workspace & Team', icon: Users },
   { id: 'blocklist', label: 'Blocklist / DNC', icon: Ban },
@@ -134,6 +138,8 @@ export function SupabaseSettingsHub({
             onSignOut={onSignOut}
           />
         )}
+
+        {section === 'billing' && <SupabaseBillingView />}
 
         {section === 'team' && (
           <div className="max-w-4xl">

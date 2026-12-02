@@ -33,6 +33,7 @@ import { sendEmailViaSmtp } from './smtp-imap';
 import { InternalAccountRecord, StepVariant } from './types';
 import crypto from 'crypto';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
+import { canDispatchForWorkspace } from './billing/quotas';
 import { checkCanSendEmails, incrementMonthlySends } from './quotas';
 import { evaluateAndEnforceCampaignBounceGuard } from './bounce-guard';
 import {
@@ -372,6 +373,20 @@ export async function runDispatchPass(
             campaignName: campaign.name,
             action: 'auto_paused_high_bounce',
             reason: bounceCheck.reason || 'Bounce threshold exceeded',
+          });
+          continue;
+        }
+      } catch (_) {}
+
+      // Billing / Plan Quota & Halted Subscription Guard
+      try {
+        const billingGate = await canDispatchForWorkspace(campaign.workspace_id);
+        if (!billingGate.allowed) {
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            action: 'skipped_billing_quota',
+            reason: billingGate.reason || 'Billing quota or halted subscription',
           });
           continue;
         }
