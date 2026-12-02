@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ScalePodsTooltip } from '@/components/ui/Tooltip';
 import { ScalePodsNeuralPulse } from '@/components/ui/animations';
 
-const POS_STORAGE_KEY = 'scalepods_ai_launcher_pos_v2';
+const POS_STORAGE_KEY = 'scalepods_ai_launcher_pos_v3';
 const LAUNCHER_SIZE = 52;
 const VIEWPORT_MARGIN = 16;
 const DRAG_THRESHOLD_PX = 5;
@@ -17,11 +17,9 @@ interface EdgeAnchor {
 }
 
 function getDefaultAnchor(): EdgeAnchor {
-  const desktopOffsetLeft =
-    typeof window !== 'undefined' && window.innerWidth >= 768 ? 78 : VIEWPORT_MARGIN;
   return {
-    anchorX: 'left',
-    offsetX: desktopOffsetLeft,
+    anchorX: 'right',
+    offsetX: 20,
     anchorY: 'bottom',
     offsetY: 20,
   };
@@ -79,7 +77,7 @@ export function DraggableAiLauncher({
   onToggle,
 }: DraggableAiLauncherProps) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const [tooltipSide, setTooltipSide] = useState<'left' | 'right'>('right');
+  const [tooltipSide, setTooltipSide] = useState<'left' | 'right'>('left');
   const [isDragging, setIsDragging] = useState(false);
 
   const anchorRef = useRef<EdgeAnchor>(getDefaultAnchor());
@@ -191,7 +189,7 @@ export function DraggableAiLauncher({
     const synced = resolveAnchorToXY(def);
     posRef.current = synced;
     setPos(synced);
-    setTooltipSide('right');
+    setTooltipSide('left');
     try {
       localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(def));
     } catch {}
@@ -206,7 +204,7 @@ export function DraggableAiLauncher({
 
   return (
     <ScalePodsTooltip
-      content="ScalePods AI Copilot (Drag to move • Double-click resets bottom-left)"
+      content="ScalePods AI Copilot (Drag to move • Double-click resets bottom-right)"
       side={tooltipSide}
     >
       <button

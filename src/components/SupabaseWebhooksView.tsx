@@ -18,7 +18,7 @@ import {
   RefreshCw,
   ExternalLink,
 } from 'lucide-react';
-import { Checkbox, InfoTooltip } from '@/components/ui';
+import { Checkbox, InfoTooltip, ConfirmDialog } from '@/components/ui';
 import { PlanFeatureGateCard } from '@/components/SupabaseBillingView';
 import type { WorkspaceRole } from '@/lib/workspace';
 
@@ -64,6 +64,7 @@ export function SupabaseWebhooksView({
   const [isLoading, setIsLoading] = useState(true);
   const [featureBlockedPlan, setFeatureBlockedPlan] = useState<string | null>(null);
   const [isLoadingDeliveries, setIsLoadingDeliveries] = useState(false);
+  const [deleteWebhookId, setDeleteWebhookId] = useState<string | null>(null);
 
   // Add Modal State
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -205,10 +206,14 @@ export function SupabaseWebhooksView({
   };
 
   // 5. Delete Webhook
-  const handleDeleteWebhook = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this webhook endpoint?')) return;
+  const handleDeleteWebhook = (id: string) => {
+    setDeleteWebhookId(id);
+  };
+
+  const confirmDeleteWebhook = async () => {
+    if (!deleteWebhookId) return;
     try {
-      const res = await fetch(`/api/webhooks?id=${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/webhooks?id=${deleteWebhookId}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
         setToast({ type: 'success', message: 'Webhook endpoint deleted' });
@@ -675,6 +680,17 @@ export function SupabaseWebhooksView({
       )}
       </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteWebhookId)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteWebhookId(null);
+        }}
+        title="Delete Webhook Endpoint?"
+        description="This stops real-time event deliveries to this URL immediately."
+        confirmLabel="Delete Webhook"
+        onConfirm={confirmDeleteWebhook}
+      />
     </div>
   );
 }

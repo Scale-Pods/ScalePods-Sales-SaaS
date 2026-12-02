@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import DOMPurify from 'isomorphic-dompurify';
 import { setUrlParams } from '@/lib/url-state';
 import { ScalePodsTooltip, InfoTooltip } from '@/components/ui/Tooltip';
+import { SkeletonBlock } from '@/components/ui';
 import {
   Inbox,
   Search,
@@ -418,7 +419,7 @@ export function SupabaseUniboxView({
     const controller = new AbortController();
     const timer = setTimeout(() => {
       fetchThreads(controller.signal);
-    }, searchQuery.trim() ? 250 : 0);
+    }, searchQuery.trim() ? 300 : 0);
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -633,15 +634,50 @@ export function SupabaseUniboxView({
     }
   };
 
-  // 4. Update CRM status (supports campaign-linked AND organic threads)
+  // 4. Update CRM status (optimistic update with clean rollback)
   const handleCrmStatusChange = async (newStatus: string) => {
     if (!selectedThreadKey) return;
+    const targetKey = selectedThreadKey;
     const prevStatus =
       threadContext?.crm_status || threadContext?.campaign_lead?.crm_status || 'lead';
+    if (prevStatus === newStatus) return;
+
+    const applyStatusLocally = (statusToApply: string) => {
+      setThreadContext((prev: any) => {
+        if (!prev) return prev;
+        const next = {
+          ...prev,
+          crm_status: statusToApply,
+          campaign_lead: prev.campaign_lead
+            ? { ...prev.campaign_lead, crm_status: statusToApply }
+            : prev.campaign_lead,
+        };
+        const cached = threadDetailCacheRef.current.get(targetKey);
+        if (cached) {
+          threadDetailCacheRef.current.set(targetKey, { ...cached, context: next });
+        }
+        return next;
+      });
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.thread_key === targetKey ? { ...t, crm_status: statusToApply } : t
+        )
+      );
+    };
+
+    applyStatusLocally(newStatus);
+    setServerFolderCounts((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        [prevStatus]: Math.max(0, Number(prev[prevStatus] || 0) - 1),
+        [newStatus]: Number(prev[newStatus] || 0) + 1,
+      };
+    });
 
     try {
       setIsSavingCrm(true);
-      const res = await fetch(`/api/unibox/threads/${encodeURIComponent(selectedThreadKey)}`, {
+      const res = await fetch(`/api/unibox/threads/${encodeURIComponent(targetKey)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ crm_status: newStatus }),
@@ -649,34 +685,9 @@ export function SupabaseUniboxView({
       const data = await res.json();
       if (data.success) {
         const appliedStatus = data.crm_status || newStatus;
-        setThreadContext((prev: any) => {
-          if (!prev) return prev;
-          const next = {
-            ...prev,
-            crm_status: appliedStatus,
-            campaign_lead: prev.campaign_lead
-              ? { ...prev.campaign_lead, crm_status: appliedStatus }
-              : prev.campaign_lead,
-          };
-          const cached = threadDetailCacheRef.current.get(selectedThreadKey);
-          if (cached) {
-            threadDetailCacheRef.current.set(selectedThreadKey, { ...cached, context: next });
-          }
-          return next;
-        });
-        setThreads((prev) =>
-          prev.map((t) =>
-            t.thread_key === selectedThreadKey ? { ...t, crm_status: appliedStatus } : t
-          )
-        );
-        setServerFolderCounts((prev) => {
-          if (!prev || prevStatus === appliedStatus) return prev;
-          return {
-            ...prev,
-            [prevStatus]: Math.max(0, Number(prev[prevStatus] || 0) - 1),
-            [appliedStatus]: Number(prev[appliedStatus] || 0) + 1,
-          };
-        });
+        if (appliedStatus !== newStatus) {
+          applyStatusLocally(appliedStatus);
+        }
         await fetchThreads(undefined, true);
         window.dispatchEvent(
           new CustomEvent('scalepods:data-mutated', {
@@ -684,6 +695,15 @@ export function SupabaseUniboxView({
           })
         );
       } else {
+        applyStatusLocally(prevStatus);
+        setServerFolderCounts((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            [newStatus]: Math.max(0, Number(prev[newStatus] || 0) - 1),
+            [prevStatus]: Number(prev[prevStatus] || 0) + 1,
+          };
+        });
         setReplyNotification({
           type: 'error',
           message: data.error || 'Failed to update CRM status',
@@ -691,6 +711,15 @@ export function SupabaseUniboxView({
       }
     } catch (err) {
       console.error('Failed to update CRM status:', err);
+      applyStatusLocally(prevStatus);
+      setServerFolderCounts((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          [newStatus]: Math.max(0, Number(prev[newStatus] || 0) - 1),
+          [prevStatus]: Number(prev[prevStatus] || 0) + 1,
+        };
+      });
       setReplyNotification({ type: 'error', message: 'Network error updating CRM status' });
     } finally {
       setIsSavingCrm(false);
@@ -1347,8 +1376,17 @@ export function SupabaseUniboxView({
           {/* Thread Cards List */}
           <div className="flex-1 overflow-y-auto divide-y divide-[#1e222b]/50">
             {isLoadingThreads ? (
-              <div className="p-10 flex items-center justify-center">
-                <ScalePodsOrbitalLoader size="md" label="Loading inbox threads..." className="text-blue-400" />
+              <div className="p-3 space-y-2">
+                {Array.from({ length: 7 }).map((_, i) => (
+                  <div key={i} className="p-3 rounded-lg bg-[#16161A]/60 border border-white/[0.05] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <SkeletonBlock className="h-3.5 w-32" />
+                      <SkeletonBlock className="h-3 w-12" />
+                    </div>
+                    <SkeletonBlock className="h-3 w-48" />
+                    <SkeletonBlock className="h-2.5 w-full" />
+                  </div>
+                ))}
               </div>
             ) : displayedThreads.length === 0 ? (
               <div className="p-8 text-center space-y-2.5">

@@ -12,11 +12,17 @@ export function getUrlParam(key: string): string | null {
   }
 }
 
+export interface SetUrlParamsOptions {
+  history?: 'push' | 'replace';
+}
+
 /**
- * Updates URL query parameters in-place via window.history.replaceState
- * without triggering a Next.js full-route reload.
+ * Updates URL query parameters via window.history without full-route reloads.
  */
-export function setUrlParams(updates: Record<string, string | null | undefined>): void {
+export function setUrlParams(
+  updates: Record<string, string | null | undefined>,
+  options: SetUrlParamsOptions = {}
+): void {
   if (typeof window === 'undefined') return;
   try {
     const params = new URLSearchParams(window.location.search);
@@ -30,7 +36,11 @@ export function setUrlParams(updates: Record<string, string | null | undefined>)
     const qs = params.toString();
     const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash || ''}`;
     if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash || ''}`) {
-      window.history.replaceState(window.history.state, '', nextUrl);
+      if (options.history === 'push') {
+        window.history.pushState(window.history.state, '', nextUrl);
+      } else {
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
     }
   } catch {
     // Ignore history API errors in restricted environments

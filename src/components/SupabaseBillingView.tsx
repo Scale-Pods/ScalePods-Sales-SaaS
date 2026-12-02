@@ -5,7 +5,6 @@ import {
   CreditCard,
   Check,
   AlertTriangle,
-  Sparkles,
   RefreshCw,
   Calendar,
   ShieldCheck,
@@ -24,6 +23,7 @@ import {
   XCircle,
   Minus,
 } from 'lucide-react';
+import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton } from '@/components/ui';
 
 declare global {
   interface Window {
@@ -148,41 +148,41 @@ const PLAN_VISUALS: Record<
   free: {
     Icon: Shield,
     tagline: 'Solo evaluation & light testing',
-    badgeClass: 'bg-zinc-800/90 text-zinc-200 border-zinc-700/80',
+    badgeClass: 'bg-zinc-800/80 text-zinc-200 border-white/[0.08]',
     iconClass: 'text-zinc-300',
-    topBarClass: 'from-zinc-500/40 via-zinc-600/20 to-transparent',
-    cardClass: 'bg-[#101014] border-white/[0.08] hover:border-white/[0.15]',
-    ctaClass: 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-white/[0.08]',
+    topBarClass: 'from-zinc-500/30 via-zinc-600/15 to-transparent',
+    cardClass: 'bg-[#101013] border-white/[0.08] hover:border-white/[0.14]',
+    ctaClass: 'bg-[#16161A] hover:bg-white/[0.06] text-zinc-100 border border-white/[0.08]',
   },
   basic_monthly: {
     Icon: Zap,
     tagline: 'Multi-inbox outbound starter',
-    badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/35',
+    badgeClass: 'bg-blue-500/10 text-blue-300 border-blue-500/25',
     iconClass: 'text-blue-400',
-    topBarClass: 'from-blue-500/70 via-cyan-500/30 to-transparent',
-    cardClass: 'bg-gradient-to-b from-blue-950/20 via-[#101014] to-[#101014] border-blue-500/25 hover:border-blue-400/45',
-    ctaClass: 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-500/20',
+    topBarClass: 'from-blue-500/50 via-blue-400/20 to-transparent',
+    cardClass: 'bg-[#101013] border-white/[0.08] hover:border-white/[0.16]',
+    ctaClass: 'bg-[#16161A] hover:bg-white/[0.08] text-white border border-white/[0.10]',
   },
   pro_monthly: {
     Icon: Rocket,
     tagline: 'Full AI Copilot, Sales CRM & API',
-    badgeClass: 'bg-gradient-to-r from-indigo-500/25 to-violet-500/25 text-indigo-200 border-indigo-400/45',
+    badgeClass: 'bg-indigo-500/15 text-indigo-200 border-indigo-400/30',
     iconClass: 'text-indigo-300',
-    topBarClass: 'from-indigo-500 via-violet-500 to-blue-500',
+    topBarClass: 'from-indigo-500/80 via-blue-500/50 to-transparent',
     cardClass:
-      'bg-gradient-to-b from-indigo-950/35 via-[#111118] to-[#101014] border-indigo-500/45 ring-1 ring-indigo-500/25 shadow-lg shadow-indigo-950/30 hover:border-indigo-400/70',
-    ctaClass: 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white shadow-md shadow-indigo-500/25',
+      'bg-[#111218] border-indigo-500/35 hover:border-indigo-400/50',
+    ctaClass: 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm',
     pill: 'Most Popular',
   },
   enterprise_monthly: {
     Icon: Crown,
     tagline: 'Unlimited inboxes & agency scale',
-    badgeClass: 'bg-gradient-to-r from-amber-500/20 to-emerald-500/20 text-amber-200 border-amber-400/40',
+    badgeClass: 'bg-amber-500/10 text-amber-200 border-amber-400/25',
     iconClass: 'text-amber-300',
-    topBarClass: 'from-amber-400/80 via-emerald-400/50 to-transparent',
+    topBarClass: 'from-amber-400/60 via-emerald-400/30 to-transparent',
     cardClass:
-      'bg-gradient-to-b from-amber-950/20 via-[#101214] to-[#101014] border-amber-500/30 hover:border-amber-400/55',
-    ctaClass: 'bg-gradient-to-r from-amber-500 to-emerald-500 hover:from-amber-400 hover:to-emerald-400 text-zinc-950 font-bold shadow-md shadow-amber-500/20',
+      'bg-[#101013] border-white/[0.08] hover:border-white/[0.16]',
+    ctaClass: 'bg-[#16161A] hover:bg-white/[0.08] text-white border border-white/[0.10]',
   },
 };
 
@@ -589,8 +589,16 @@ export function SupabaseBillingView() {
 
   if (loading && !entitlements) {
     return (
-      <div className="p-10 rounded-xl bg-[#101013] border border-white/[0.08] text-center text-xs text-zinc-400">
-        Loading workspace billing & entitlements...
+      <div className="space-y-6">
+        <div className="p-5 rounded-xl bg-[#101013] border border-white/[0.08] flex items-center justify-between">
+          <div className="space-y-2">
+            <SkeletonBlock className="h-5 w-44" />
+            <SkeletonBlock className="h-3.5 w-60" />
+          </div>
+          <SkeletonBlock className="h-8 w-24" />
+        </div>
+        <KpiRowSkeleton count={3} />
+        <CardGridSkeleton cards={4} />
       </div>
     );
   }
@@ -1020,13 +1028,12 @@ export function SupabaseBillingView() {
                   onClick={() => handlePlanAction(plan)}
                   className={`w-full py-2.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5 ${
                     isCurrent
-                      ? 'bg-white/[0.06] border border-white/[0.1] text-zinc-400 cursor-default'
+                      ? 'bg-white/[0.06] border border-white/[0.08] text-zinc-400 cursor-default'
                       : isDowngrade
-                      ? 'bg-[#18181c] hover:bg-zinc-800 border border-white/[0.12] text-zinc-200 disabled:opacity-50'
+                      ? 'bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-zinc-200 disabled:opacity-50'
                       : `${visual.ctaClass} disabled:opacity-50`
                   }`}
                 >
-                  {!isCurrent && !isDowngrade && <Sparkles className="w-3.5 h-3.5" />}
                   <span>
                     {busyPlan === plan.slug
                       ? 'Processing...'

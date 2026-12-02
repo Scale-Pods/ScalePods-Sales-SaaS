@@ -23,3 +23,13 @@ export {
 export { Popover, PopoverTrigger, PopoverAnchor, PopoverContent } from './Popover';
 export { ScalePodsTooltipProvider, ScalePodsTooltip, InfoTooltip } from './Tooltip';
 export type { ScalePodsTooltipProps } from './Tooltip';
+export { TabErrorBoundary } from './TabErrorBoundary';
+export {
+  SkeletonBlock,
+  KpiRowSkeleton,
+  TableSkeleton,
+  CardGridSkeleton,
+  SplitPaneSkeleton,
+} from './Skeleton';
+export { ConfirmDialog } from './ConfirmDialog';
+export type { ConfirmDialogProps } from './ConfirmDialog';

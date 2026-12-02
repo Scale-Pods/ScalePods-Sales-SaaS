@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent } from '@/components/ui';
+import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent, SkeletonBlock } from '@/components/ui';
 import { ScalePodsOrbitalLoader, ScalePodsEmptyEmblem } from '@/components/ui/animations';
 import { LeadImportModal } from './LeadImportModal';
 import { ScalePodsTooltip } from '@/components/ui/Tooltip';
@@ -159,7 +159,7 @@ export function SupabaseLeadsCrmView() {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       fetchAll(controller.signal);
-    }, search.trim() ? 250 : 0);
+    }, search.trim() ? 300 : 0);
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -951,11 +951,19 @@ export function SupabaseLeadsCrmView() {
               </thead>
               <tbody className="divide-y divide-[#27272A]">
                 {loading && leads.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="px-4 py-12 text-center">
-                      <ScalePodsOrbitalLoader size="md" label="Loading workspace leads..." className="text-blue-400" />
-                    </td>
-                  </tr>
+                  Array.from({ length: 8 }).map((_, idx) => (
+                    <tr key={idx}>
+                      <td colSpan={9} className="px-4 py-3">
+                        <div className="flex items-center gap-4">
+                          <SkeletonBlock className="h-4 w-48" />
+                          <SkeletonBlock className="h-4 w-28" />
+                          <SkeletonBlock className="h-4 w-24" />
+                          <SkeletonBlock className="h-4 flex-1" />
+                          <SkeletonBlock className="h-4 w-16" />
+                        </div>
+                      </td>
+                    </tr>
+                  ))
                 ) : (() => {
                   const visibleLeads = leads
                     .filter(

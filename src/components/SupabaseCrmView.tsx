@@ -22,7 +22,6 @@ import {
   Clock,
   ExternalLink,
   MessageSquarePlus,
-  Sparkles,
   Users,
   ArrowUpDown,
   Filter,
@@ -30,6 +29,7 @@ import {
 } from 'lucide-react';
 
 import { PlanFeatureGateCard } from '@/components/SupabaseBillingView';
+import { ConfirmDialog, CardGridSkeleton, TableSkeleton } from '@/components/ui';
 
 interface CrmDeal {
   id: string;
@@ -172,6 +172,7 @@ export function SupabaseCrmView() {
   const [editCloseDate, setEditCloseDate] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [savingDetail, setSavingDetail] = useState(false);
+  const [confirmDeleteDealOpen, setConfirmDeleteDealOpen] = useState(false);
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setToast({ type, message });
@@ -210,7 +211,7 @@ export function SupabaseCrmView() {
   useEffect(() => {
     const t = setTimeout(() => {
       fetchDeals();
-    }, search.trim() ? 200 : 0);
+    }, search.trim() ? 300 : 0);
     return () => clearTimeout(t);
   }, [fetchDeals, search]);
 
@@ -447,19 +448,42 @@ export function SupabaseCrmView() {
   };
 
   const handleToggleTask = async (task: CrmTask) => {
+    const nextCompleted = !task.completed;
+    const prevTasks = allTasks;
+    const prevDealTasks = dealTasks;
+    const prevSummary = summary;
+
+    setAllTasks((cur) =>
+      cur.map((t) => (t.id === task.id ? { ...t, completed: nextCompleted } : t))
+    );
+    setDealTasks((cur) =>
+      cur.map((t) => (t.id === task.id ? { ...t, completed: nextCompleted } : t))
+    );
+    setSummary((cur) => ({
+      ...cur,
+      open_tasks: Math.max(0, cur.open_tasks + (nextCompleted ? -1 : 1)),
+    }));
+
     try {
       const res = await fetch(`/api/crm/tasks/${task.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ completed: !task.completed }),
+        body: JSON.stringify({ completed: nextCompleted }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        if (activeDeal) loadDealDetail(activeDeal.id);
         fetchDeals();
+      } else {
+        setAllTasks(prevTasks);
+        setDealTasks(prevDealTasks);
+        setSummary(prevSummary);
+        showToast('error', data.error || 'Failed to update task');
       }
     } catch {
-      // ignore
+      setAllTasks(prevTasks);
+      setDealTasks(prevDealTasks);
+      setSummary(prevSummary);
+      showToast('error', 'Network error updating task');
     }
   };
 
@@ -472,6 +496,8 @@ export function SupabaseCrmView() {
       setActiveDeal(null);
       showToast('success', 'Deal removed');
       fetchDeals();
+    } else {
+      showToast('error', data.error || 'Failed to delete deal');
     }
   };
 
@@ -661,13 +687,9 @@ export function SupabaseCrmView() {
             type="button"
             onClick={handleSyncQualifiedLeads}
             disabled={isSyncingLeads}
-            className="px-3 py-1.5 rounded-lg bg-[#101013] hover:bg-[#16161b] border border-white/[0.1] text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            className="px-3 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
           >
-            {isSyncingLeads ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-400" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-            )}
+            <RefreshCw className={`w-3.5 h-3.5 text-zinc-400 ${isSyncingLeads ? 'animate-spin' : ''}`} />
             <span>Sync Qualified Leads</span>
           </button>
           <button
@@ -684,9 +706,7 @@ export function SupabaseCrmView() {
       {/* TAB 1: OPPORTUNITIES */}
       {crmSubTab === 'opportunities' && (
         loading && deals.length === 0 ? (
-          <div className="p-12 rounded-xl bg-[#101013] border border-white/[0.08] text-center text-xs text-zinc-400">
-            Loading Sales CRM pipeline...
-          </div>
+          viewMode === 'kanban' ? <CardGridSkeleton cards={4} /> : <TableSkeleton rows={6} cols={5} />
         ) : viewMode === 'kanban' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3 items-start">
             {PIPELINE_STAGES.map((stage) => {
@@ -1107,7 +1127,7 @@ export function SupabaseCrmView() {
                 {activeDeal && (
                   <button
                     type="button"
-                    onClick={handleDeleteDeal}
+                    onClick={() => setConfirmDeleteDealOpen(true)}
                     title="Delete deal"
                     className="p-1.5 rounded-lg border border-white/[0.08] text-zinc-400 hover:text-rose-400"
                   >
@@ -1424,6 +1444,15 @@ export function SupabaseCrmView() {
         </div>,
         document.body
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteDealOpen}
+        onOpenChange={setConfirmDeleteDealOpen}
+        title="Delete Opportunity?"
+        description={`This permanently removes "${activeDeal?.title || 'this deal'}" along with its follow-up tasks and activity timeline.`}
+        confirmLabel="Delete Deal"
+        onConfirm={handleDeleteDeal}
+      />
     </div>
   );
 }

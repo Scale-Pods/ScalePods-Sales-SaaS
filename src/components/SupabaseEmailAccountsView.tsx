@@ -35,7 +35,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { Checkbox, Select, ScalePodsTooltip, InfoTooltip } from '@/components/ui';
+import { Checkbox, Select, ScalePodsTooltip, InfoTooltip, ConfirmDialog, SkeletonBlock } from '@/components/ui';
 import type { WorkspaceRole } from '@/lib/workspace';
 import {
   ScalePodsOrbitalLoader,
@@ -61,6 +61,12 @@ export function SupabaseEmailAccountsView({
   const canDeleteAccount = workspaceRole === 'owner' || workspaceRole === 'admin';
   const [accounts, setAccounts] = useState<SupabaseEmailAccount[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -312,28 +318,28 @@ export function SupabaseEmailAccountsView({
     }
   };
 
-  const handleDeleteTrackingDomain = async (id: string, domainName: string) => {
-    if (
-      !confirm(
-        `Delete custom tracking domain "${domainName}"? Inboxes using this domain will revert to the default tracking URL.`
-      )
-    ) {
-      return;
-    }
-    try {
-      const res = await fetch(`/api/tracking-domains/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setSuccessMsg(`Deleted tracking domain ${domainName}`);
-        setTimeout(() => setSuccessMsg(null), 3000);
-        fetchTrackingDomains();
-        fetchAccounts();
-      } else {
-        setErrorMsg(data.error || 'Failed to delete tracking domain');
-      }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Error deleting tracking domain');
-    }
+  const handleDeleteTrackingDomain = (id: string, domainName: string) => {
+    setConfirmState({
+      title: 'Delete Tracking Domain?',
+      description: `Delete custom tracking domain "${domainName}"? Inboxes using this domain will revert to the default tracking URL.`,
+      confirmLabel: 'Delete Domain',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/tracking-domains/${id}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (data.success) {
+            setSuccessMsg(`Deleted tracking domain ${domainName}`);
+            setTimeout(() => setSuccessMsg(null), 3000);
+            fetchTrackingDomains();
+            fetchAccounts();
+          } else {
+            setErrorMsg(data.error || 'Failed to delete tracking domain');
+          }
+        } catch (err: any) {
+          setErrorMsg(err?.message || 'Error deleting tracking domain');
+        }
+      },
+    });
   };
 
   const handleSaveDkim = async (id: string) => {
@@ -465,30 +471,33 @@ export function SupabaseEmailAccountsView({
     }
   };
 
-  const handleDeleteAccount = async (id: string, email: string) => {
-    if (!confirm(`Are you sure you want to disconnect ${email}? This will remove it from your sending pool.`)) {
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/email-accounts/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setAccounts((prev) => prev.filter((a) => a.id !== id));
-        setSuccessMsg(`Disconnected ${email}`);
-        setTimeout(() => setSuccessMsg(null), 3000);
-        onAccountListChanged?.();
-        window.dispatchEvent(
-          new CustomEvent('scalepods:data-mutated', {
-            detail: { scope: 'email_accounts', source: 'email_accounts' },
-          })
-        );
-      } else {
-        setErrorMsg(data.error || 'Failed to delete account');
-      }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Network error deleting account');
-    }
+  const handleDeleteAccount = (id: string, email: string) => {
+    setConfirmState({
+      title: 'Disconnect Email Account?',
+      description: `Are you sure you want to disconnect ${email}? This will remove it from your sending pool.`,
+      confirmLabel: 'Disconnect Account',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/email-accounts/${id}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (data.success) {
+            setAccounts((prev) => prev.filter((a) => a.id !== id));
+            setSuccessMsg(`Disconnected ${email}`);
+            setTimeout(() => setSuccessMsg(null), 3000);
+            onAccountListChanged?.();
+            window.dispatchEvent(
+              new CustomEvent('scalepods:data-mutated', {
+                detail: { scope: 'email_accounts', source: 'email_accounts' },
+              })
+            );
+          } else {
+            setErrorMsg(data.error || 'Failed to delete account');
+          }
+        } catch (err: any) {
+          setErrorMsg(err?.message || 'Network error deleting account');
+        }
+      },
+    });
   };
 
   // Connect modal submit
@@ -948,11 +957,19 @@ export function SupabaseEmailAccountsView({
             </thead>
             <tbody className="divide-y divide-[#27272A]/70">
               {isLoading && accounts.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-12 text-center">
-                    <ScalePodsOrbitalLoader size="md" label="Loading connected inboxes..." className="text-blue-400" />
-                  </td>
-                </tr>
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td colSpan={10} className="px-3 py-3">
+                      <div className="flex items-center gap-4">
+                        <SkeletonBlock className="h-4 w-48" />
+                        <SkeletonBlock className="h-4 w-20" />
+                        <SkeletonBlock className="h-4 w-16" />
+                        <SkeletonBlock className="h-4 flex-1" />
+                        <SkeletonBlock className="h-4 w-16" />
+                      </div>
+                    </td>
+                  </tr>
+                ))
               ) : accounts.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="py-12 text-center text-xs text-[#9ca3af]">
@@ -2145,6 +2162,19 @@ export function SupabaseEmailAccountsView({
           fetchAccounts();
         }}
         onToggleActive={handleToggleActive}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmState(null);
+        }}
+        title={confirmState?.title || ''}
+        description={confirmState?.description || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        onConfirm={async () => {
+          if (confirmState) await confirmState.onConfirm();
+        }}
       />
     </div>
   );

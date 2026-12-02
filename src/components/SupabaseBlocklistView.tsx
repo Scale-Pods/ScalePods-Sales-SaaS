@@ -15,7 +15,7 @@ import {
   Shield,
   HelpCircle,
 } from 'lucide-react';
-import { Select, InfoTooltip } from './ui';
+import { Select, InfoTooltip, ConfirmDialog } from './ui';
 import type { WorkspaceRole } from '@/lib/workspace';
 
 export interface BlocklistItem {
@@ -35,6 +35,7 @@ export function SupabaseBlocklistView({
   const canDeleteBlocklist = workspaceRole === 'owner' || workspaceRole === 'admin';
   const [items, setItems] = useState<BlocklistItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; value: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'domain' | 'email'>('all');
 
@@ -119,9 +120,13 @@ export function SupabaseBlocklistView({
     }
   };
 
-  const handleDelete = async (id: string, value: string) => {
-    if (!confirm(`Are you sure you want to remove "${value}" from the blocklist?`)) return;
+  const handleDelete = (id: string, value: string) => {
+    setDeleteTarget({ id, value });
+  };
 
+  const confirmDeleteEntry = async () => {
+    if (!deleteTarget) return;
+    const { id, value } = deleteTarget;
     try {
       const res = await fetch(`/api/blocklist?id=${id}`, {
         method: 'DELETE',
@@ -384,6 +389,17 @@ export function SupabaseBlocklistView({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Remove Blocklist Entry?"
+        description={`Removing "${deleteTarget?.value || ''}" allows campaigns to email this contact or domain again.`}
+        confirmLabel="Remove Entry"
+        onConfirm={confirmDeleteEntry}
+      />
     </div>
   );
 }

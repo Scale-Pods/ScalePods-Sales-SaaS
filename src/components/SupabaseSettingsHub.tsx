@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { setUrlParams } from '@/lib/url-state';
+import { getUrlParam, setUrlParams } from '@/lib/url-state';
 import {
   User,
   Bell,
@@ -82,17 +82,22 @@ export function SupabaseSettingsHub({
   const [section, setSection] = useState<SettingsSection>(initialSection);
 
   useEffect(() => {
-    const urlSec = searchParams.get('section') as SettingsSection | null;
-    if (urlSec && SETTINGS_NAV.some((n) => n.id === urlSec)) {
-      setSection(urlSec);
-    } else {
-      setSection(initialSection);
-    }
+    const syncSection = () => {
+      const urlSec = (getUrlParam('section') || searchParams.get('section')) as SettingsSection | null;
+      if (urlSec && SETTINGS_NAV.some((n) => n.id === urlSec)) {
+        setSection(urlSec);
+      } else {
+        setSection(initialSection);
+      }
+    };
+    syncSection();
+    window.addEventListener('popstate', syncSection);
+    return () => window.removeEventListener('popstate', syncSection);
   }, [initialSection, searchParams]);
 
   const handleSelectSection = (next: SettingsSection) => {
     setSection(next);
-    setUrlParams({ tab: 'settings', section: next });
+    setUrlParams({ tab: 'settings', section: next }, { history: 'push' });
   };
 
   return (

@@ -16,15 +16,16 @@ import type { VerificationJobRecord } from '@/components/VerificationResultsModa
 import { DraggableAiLauncher } from '@/components/DraggableAiLauncher';
 import type { ActiveCampaignSummary } from '@/lib/ai-ops-agent';
 import {
-  ScalePodsOrbitalLoader,
   ScalePodsSignalRadar,
   ScalePodsCheckDraw,
   ScalePodsVerificationSweep,
 } from '@/components/ui/animations';
+import { TabErrorBoundary, KpiRowSkeleton, TableSkeleton } from '@/components/ui';
 
 const DynamicSkeleton = () => (
-  <div className="rounded-xl border border-white/[0.08] bg-[#101013] py-14 px-6 flex flex-col items-center justify-center">
-    <ScalePodsOrbitalLoader size="md" label="Loading view..." className="text-blue-400" />
+  <div className="space-y-4">
+    <KpiRowSkeleton count={4} />
+    <TableSkeleton rows={5} cols={4} />
   </div>
 );
 
@@ -165,14 +166,17 @@ function DashboardContent() {
     const nextSection = tab === 'settings' ? section || settingsSection : undefined;
     if (nextSection) setSettingsSection(nextSection);
     setActiveTab(tab);
-    setUrlParams({
-      tab,
-      section: tab === 'settings' ? nextSection || 'profile' : null,
-      campaignId: tab === 'campaigns' ? undefined : null,
-      ctab: tab === 'campaigns' ? undefined : null,
-      thread: tab === 'unibox' ? undefined : null,
-      agentId: tab === 'agents' ? undefined : null,
-    });
+    setUrlParams(
+      {
+        tab,
+        section: tab === 'settings' ? nextSection || 'profile' : null,
+        campaignId: tab === 'campaigns' ? undefined : null,
+        ctab: tab === 'campaigns' ? undefined : null,
+        thread: tab === 'unibox' ? undefined : null,
+        agentId: tab === 'agents' ? undefined : null,
+      },
+      { history: 'push' }
+    );
   };
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [verificationJobs, setVerificationJobs] = useState<VerificationJobRecord[]>([]);
@@ -212,33 +216,34 @@ function DashboardContent() {
     message: string;
   } | null>(null);
 
-  // Check URL query parameters for OAuth callback result
+  // Check URL query parameters + browser Back/Forward (popstate) history sync
   useEffect(() => {
+    const syncFromUrl = () => {
+      const tabParam = getUrlParam('tab') || searchParams.get('tab');
+      const secParam = getUrlParam('section') || searchParams.get('section');
+
+      if (tabParam && SETTINGS_TAB_MAP[tabParam]) {
+        setSettingsSection(SETTINGS_TAB_MAP[tabParam]);
+        setActiveTab('settings');
+      } else if (tabParam && CORE_TABS.includes(tabParam as TabView)) {
+        setActiveTab(tabParam as TabView);
+        if (
+          tabParam === 'settings' &&
+          secParam &&
+          VALID_SETTINGS_SECTIONS.includes(secParam as SettingsSection)
+        ) {
+          setSettingsSection(secParam as SettingsSection);
+        }
+      } else if (!tabParam) {
+        setActiveTab('fleet');
+      }
+    };
+
+    syncFromUrl();
+
     const authStatus = searchParams.get('auth_status');
     const email = searchParams.get('email');
     const errorMsg = searchParams.get('message');
-
-    const tabParam = searchParams.get('tab');
-    const coreTabs: TabView[] = [
-      'fleet',
-      'campaigns',
-      'leads',
-      'unibox',
-      'reports',
-      'agents',
-      'ai-settings',
-      'settings',
-    ];
-    if (tabParam && SETTINGS_TAB_MAP[tabParam]) {
-      setSettingsSection(SETTINGS_TAB_MAP[tabParam]);
-      setActiveTab('settings');
-    } else if (tabParam && CORE_TABS.includes(tabParam as TabView)) {
-      setActiveTab(tabParam as TabView);
-      const secParam = searchParams.get('section');
-      if (tabParam === 'settings' && secParam && VALID_SETTINGS_SECTIONS.includes(secParam as SettingsSection)) {
-        setSettingsSection(secParam as SettingsSection);
-      }
-    }
 
     if (authStatus === 'success' && email) {
       setNotification({
@@ -253,6 +258,9 @@ function DashboardContent() {
       });
       setUrlParams({ auth_status: null, email: null, message: null });
     }
+
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
   }, [searchParams]);
 
   // Load user & workspace profile metadata (including custom avatar)
@@ -939,79 +947,81 @@ function DashboardContent() {
           </div>
         )}
 
-        {/* View Content Renderer with Smooth Page Transition */}
-        <main className="flex-1 p-4 sm:p-6 overflow-y-auto overflow-x-hidden min-w-0">
+        {/* View Content Renderer with Tab Error Boundary & Smooth Page Transition */}
+        <main className="flex-1 p-4 sm:p-6 pb-24 overflow-y-auto overflow-x-hidden min-w-0">
           <div key={activeTab} className="animate-page-enter min-w-0">
-            {activeTab === 'fleet' && (
-              <SupabaseEmailAccountsView
-                onAccountListChanged={fetchAccounts}
-                workspaceRole={workspaceRole || 'member'}
-              />
-            )}
-
-            {activeTab === 'campaigns' && (
-              <SupabaseCampaignsView
-                onRefreshStats={fetchAccounts}
-                onActiveCampaignChange={setActiveCampaignId}
-                onActiveCampaignContextChange={setActiveCampaignContext}
-              />
-            )}
-
-            {activeTab === 'unibox' && (
-              <SupabaseUniboxView onActiveThreadChange={setActiveThreadKey} />
-            )}
-
-            {activeTab === 'crm' && (
-              <div className="max-w-7xl mx-auto">
-                <SupabaseCrmView />
-              </div>
-            )}
-
-            {activeTab === 'agents' && (
-              <div className="max-w-7xl mx-auto">
-                <SupabaseAgentsView />
-              </div>
-            )}
-
-            {activeTab === 'ai-settings' && (
-              <div className="max-w-7xl mx-auto">
-                <SupabaseAiSettingsView />
-              </div>
-            )}
-
-            {activeTab === 'leads' && (
-              <div className="max-w-7xl mx-auto">
-                <SupabaseLeadsCrmView />
-              </div>
-            )}
-
-            {activeTab === 'reports' && (
-              <div className="max-w-7xl mx-auto">
-                <SupabaseReportsView
-                  onOpenCampaign={() => {
-                    navigateToTab('campaigns');
-                  }}
-                />
-              </div>
-            )}
-
-            {activeTab === 'settings' && (
-              <div className="w-full max-w-[1440px] mx-auto">
-                <SupabaseSettingsHub
-                  initialSection={settingsSection}
-                  accounts={accounts}
-                  logs={logs}
-                  auditLogs={auditLogs}
-                  auditTableReady={auditTableReady}
-                  onRefreshLogs={fetchLogs}
-                  isRefreshingLogs={isRefreshingLogs}
-                  onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
-                  onWorkspaceRenamed={(name) => setWorkspaceName(name)}
-                  onSignOut={handleSignOut}
+            <TabErrorBoundary tabName={activeTab}>
+              {activeTab === 'fleet' && (
+                <SupabaseEmailAccountsView
+                  onAccountListChanged={fetchAccounts}
                   workspaceRole={workspaceRole || 'member'}
                 />
-              </div>
-            )}
+              )}
+
+              {activeTab === 'campaigns' && (
+                <SupabaseCampaignsView
+                  onRefreshStats={fetchAccounts}
+                  onActiveCampaignChange={setActiveCampaignId}
+                  onActiveCampaignContextChange={setActiveCampaignContext}
+                />
+              )}
+
+              {activeTab === 'unibox' && (
+                <SupabaseUniboxView onActiveThreadChange={setActiveThreadKey} />
+              )}
+
+              {activeTab === 'crm' && (
+                <div className="max-w-7xl mx-auto">
+                  <SupabaseCrmView />
+                </div>
+              )}
+
+              {activeTab === 'agents' && (
+                <div className="max-w-7xl mx-auto">
+                  <SupabaseAgentsView />
+                </div>
+              )}
+
+              {activeTab === 'ai-settings' && (
+                <div className="max-w-7xl mx-auto">
+                  <SupabaseAiSettingsView />
+                </div>
+              )}
+
+              {activeTab === 'leads' && (
+                <div className="max-w-7xl mx-auto">
+                  <SupabaseLeadsCrmView />
+                </div>
+              )}
+
+              {activeTab === 'reports' && (
+                <div className="max-w-7xl mx-auto">
+                  <SupabaseReportsView
+                    onOpenCampaign={() => {
+                      navigateToTab('campaigns');
+                    }}
+                  />
+                </div>
+              )}
+
+              {activeTab === 'settings' && (
+                <div className="w-full max-w-[1440px] mx-auto">
+                  <SupabaseSettingsHub
+                    initialSection={settingsSection}
+                    accounts={accounts}
+                    logs={logs}
+                    auditLogs={auditLogs}
+                    auditTableReady={auditTableReady}
+                    onRefreshLogs={fetchLogs}
+                    isRefreshingLogs={isRefreshingLogs}
+                    onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+                    onWorkspaceRenamed={(name) => setWorkspaceName(name)}
+                    onSignOut={handleSignOut}
+                    workspaceRole={workspaceRole || 'member'}
+                  />
+                </div>
+              )}
+            </TabErrorBoundary>
           </div>
         </main>
       </div>
@@ -1114,8 +1124,8 @@ export default function Home() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#09090B] flex items-center justify-center">
-          <ScalePodsOrbitalLoader size="lg" label="Loading ScalePods Outreach..." className="text-blue-400" />
+        <div className="min-h-screen bg-[#09090B] p-6 max-w-7xl mx-auto">
+          <DynamicSkeleton />
         </div>
       }
     >

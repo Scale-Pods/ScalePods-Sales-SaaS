@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/url-state';
+import { useDebouncedValue } from '@/lib/hooks';
+import { ConfirmDialog } from '@/components/ui';
 import {
   Send,
   Plus,
@@ -350,6 +352,12 @@ export function SupabaseCampaignsView({
   const [campaignStatusPopoverOpen, setCampaignStatusPopoverOpen] = useState(false);
   const [campaignSortPopoverOpen, setCampaignSortPopoverOpen] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
 
   const searchParams = useSearchParams();
   // Selected campaign detail state (persisted in URL query params across refreshes)
@@ -459,6 +467,7 @@ export function SupabaseCampaignsView({
     has_more: boolean;
   }>({ page: 1, limit: 50, total: 0, total_pages: 1, has_more: false });
   const [leadSearchQuery, setLeadSearchQuery] = useState('');
+  const debouncedLeadSearchQuery = useDebouncedValue(leadSearchQuery, 300);
   const [leadStatusFilter, setLeadStatusFilter] = useState<string>('all');
   const [leadCrmFilter, setLeadCrmFilter] = useState<string>('all');
   const [leadVerificationFilter, setLeadVerificationFilter] = useState<string>('all');
@@ -640,7 +649,7 @@ export function SupabaseCampaignsView({
           page: String(targetPage),
           limit: String(targetLimit),
         });
-        if (leadSearchQuery.trim()) params.set('search', leadSearchQuery.trim());
+        if (debouncedLeadSearchQuery.trim()) params.set('search', debouncedLeadSearchQuery.trim());
         if (leadStatusFilter !== 'all') params.set('status', leadStatusFilter);
         const res = await fetch(`/api/campaigns/${campaignId}/leads?${params.toString()}`);
         const data = await res.json();
@@ -670,12 +679,12 @@ export function SupabaseCampaignsView({
         setIsLoadingLeads(false);
       }
     },
-    [leadPage, leadPageSize, leadSearchQuery, leadStatusFilter]
+    [leadPage, leadPageSize, debouncedLeadSearchQuery, leadStatusFilter]
   );
 
   useEffect(() => {
     setLeadPage(1);
-  }, [selectedCampaignId, leadSearchQuery, leadStatusFilter, leadPageSize]);
+  }, [selectedCampaignId, debouncedLeadSearchQuery, leadStatusFilter, leadPageSize]);
 
   useEffect(() => {
     if (!selectedCampaignId) return;
@@ -867,30 +876,33 @@ export function SupabaseCampaignsView({
   };
 
   // Handle Delete Campaign
-  const handleDeleteCampaign = async (campaignId: string, campaignName: string, e: React.MouseEvent) => {
+  const handleDeleteCampaign = (campaignId: string, campaignName: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm(`Are you sure you want to permanently delete campaign "${campaignName}"?`)) {
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/campaigns/${campaignId}`, {
-        method: 'DELETE',
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast('success', `Campaign "${campaignName}" deleted`);
-        if (selectedCampaignId === campaignId) {
-          setSelectedCampaignId(null);
-          setCurrentCampaign(null);
+    setConfirmState({
+      title: 'Delete Campaign?',
+      description: `Are you sure you want to permanently delete "${campaignName}"? All steps, schedules, and analytics will be removed.`,
+      confirmLabel: 'Delete Campaign',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/campaigns/${campaignId}`, {
+            method: 'DELETE',
+          });
+          const data = await res.json();
+          if (data.success) {
+            showToast('success', `Campaign "${campaignName}" deleted`);
+            if (selectedCampaignId === campaignId) {
+              setSelectedCampaignId(null);
+              setCurrentCampaign(null);
+            }
+            await fetchCampaigns();
+          } else {
+            showToast('error', data.error || 'Failed to delete campaign');
+          }
+        } catch (err: any) {
+          showToast('error', err?.message || 'Network error deleting campaign');
         }
-        await fetchCampaigns();
-      } else {
-        showToast('error', data.error || 'Failed to delete campaign');
-      }
-    } catch (err: any) {
-      showToast('error', err?.message || 'Network error deleting campaign');
-    }
+      },
+    });
   };
 
   // Handle Add Step to Sequence
@@ -944,7 +956,7 @@ export function SupabaseCampaignsView({
   };
 
   // Handle Delete Step
-  const handleDeleteStep = async (stepId: string, stepOrder: number, e: React.MouseEvent) => {
+  const handleDeleteStep = (stepId: string, stepOrder: number, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!currentCampaign) return;
     if ((currentCampaign.steps?.length || 0) <= 1) {
@@ -952,26 +964,31 @@ export function SupabaseCampaignsView({
       return;
     }
 
-    if (!confirm(`Are you sure you want to delete Step ${stepOrder}?`)) return;
-
-    try {
-      const res = await fetch(`/api/campaigns/${currentCampaign.id}/steps/${stepId}`, {
-        method: 'DELETE',
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast('success', `Step ${stepOrder} deleted`);
-        await Promise.all([
-          fetchCampaignDetail(currentCampaign.id),
-          fetchCampaigns(),
-        ]);
-        window.dispatchEvent(new CustomEvent('scalepods:data-mutated', { detail: { scope: 'campaigns_steps', source: 'campaigns' } }));
-      } else {
-        showToast('error', data.error || 'Failed to delete step');
-      }
-    } catch (err: any) {
-      showToast('error', err?.message || 'Network error deleting step');
-    }
+    setConfirmState({
+      title: `Delete Step ${stepOrder}?`,
+      description: `This removes Step ${stepOrder} and its A/B variants from "${currentCampaign.name}".`,
+      confirmLabel: 'Delete Step',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/campaigns/${currentCampaign.id}/steps/${stepId}`, {
+            method: 'DELETE',
+          });
+          const data = await res.json();
+          if (data.success) {
+            showToast('success', `Step ${stepOrder} deleted`);
+            await Promise.all([
+              fetchCampaignDetail(currentCampaign.id),
+              fetchCampaigns(),
+            ]);
+            window.dispatchEvent(new CustomEvent('scalepods:data-mutated', { detail: { scope: 'campaigns_steps', source: 'campaigns' } }));
+          } else {
+            showToast('error', data.error || 'Failed to delete step');
+          }
+        } catch (err: any) {
+          showToast('error', err?.message || 'Network error deleting step');
+        }
+      },
+    });
   };
 
   // Core Step Saver (reused by manual Save, Blur Auto-Save, Step Switch, and Ctrl+S)
@@ -1215,34 +1232,39 @@ export function SupabaseCampaignsView({
   };
 
   // Remove lead from campaign
-  const handleDeleteLead = async (campaignLeadId: string, email: string) => {
+  const handleDeleteLead = (campaignLeadId: string, email: string) => {
     if (!currentCampaign) return;
-    if (!confirm(`Remove "${email}" from this campaign?`)) return;
-
-    try {
-      const res = await fetch(`/api/campaigns/${currentCampaign.id}/leads/${campaignLeadId}`, {
-        method: 'DELETE',
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast('success', `Removed ${email} from campaign`);
-        setCampaignLeads((prev) => prev.filter((l) => l.id !== campaignLeadId));
-        await Promise.all([
-          fetchCampaignLeads(currentCampaign.id),
-          fetchCampaigns(),
-          fetchAnalytics(currentCampaign.id),
-        ]);
-        window.dispatchEvent(
-          new CustomEvent('scalepods:data-mutated', {
-            detail: { scope: 'leads', source: 'campaigns_leads_local', campaignId: currentCampaign.id },
-          })
-        );
-      } else {
-        showToast('error', data.error || 'Failed to remove lead');
-      }
-    } catch (err: any) {
-      showToast('error', err?.message || 'Network error removing lead');
-    }
+    setConfirmState({
+      title: 'Remove Lead from Campaign?',
+      description: `"${email}" will stop receiving pending steps in "${currentCampaign.name}".`,
+      confirmLabel: 'Remove Lead',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/campaigns/${currentCampaign.id}/leads/${campaignLeadId}`, {
+            method: 'DELETE',
+          });
+          const data = await res.json();
+          if (data.success) {
+            showToast('success', `Removed ${email} from campaign`);
+            setCampaignLeads((prev) => prev.filter((l) => l.id !== campaignLeadId));
+            await Promise.all([
+              fetchCampaignLeads(currentCampaign.id),
+              fetchCampaigns(),
+              fetchAnalytics(currentCampaign.id),
+            ]);
+            window.dispatchEvent(
+              new CustomEvent('scalepods:data-mutated', {
+                detail: { scope: 'leads', source: 'campaigns_leads_local', campaignId: currentCampaign.id },
+              })
+            );
+          } else {
+            showToast('error', data.error || 'Failed to remove lead');
+          }
+        } catch (err: any) {
+          showToast('error', err?.message || 'Network error removing lead');
+        }
+      },
+    });
   };
 
   // Bulk Lead Actions
@@ -1274,27 +1296,34 @@ export function SupabaseCampaignsView({
     URL.revokeObjectURL(url);
   };
 
-  const handleBulkDeleteLeads = async () => {
+  const handleBulkDeleteLeads = () => {
     if (!currentCampaign || selectedLeadIds.length === 0) return;
-    if (!confirm(`Remove ${selectedLeadIds.length} selected lead(s) from this campaign?`)) return;
-    let deleted = 0;
-    for (const id of selectedLeadIds) {
-      const res = await fetch(`/api/campaigns/${currentCampaign.id}/leads/${id}`, { method: 'DELETE' });
-      if (res.ok) deleted++;
-    }
-    setCampaignLeads((prev) => prev.filter((l) => !selectedLeadIds.includes(l.id)));
-    setSelectedLeadIds([]);
-    showToast('success', `Removed ${deleted} lead(s) from campaign.`);
-    await Promise.all([
-      fetchCampaignLeads(currentCampaign.id),
-      fetchCampaigns(),
-      fetchAnalytics(currentCampaign.id),
-    ]);
-    window.dispatchEvent(
-      new CustomEvent('scalepods:data-mutated', {
-        detail: { scope: 'leads', source: 'campaigns_leads_local', campaignId: currentCampaign.id },
-      })
-    );
+    const targetIds = [...selectedLeadIds];
+    setConfirmState({
+      title: `Remove ${targetIds.length} Selected Lead(s)?`,
+      description: `Selected leads will be removed from "${currentCampaign.name}" and future scheduled sends cancelled.`,
+      confirmLabel: 'Remove Selected',
+      onConfirm: async () => {
+        let deleted = 0;
+        for (const id of targetIds) {
+          const res = await fetch(`/api/campaigns/${currentCampaign.id}/leads/${id}`, { method: 'DELETE' });
+          if (res.ok) deleted++;
+        }
+        setCampaignLeads((prev) => prev.filter((l) => !targetIds.includes(l.id)));
+        setSelectedLeadIds([]);
+        showToast('success', `Removed ${deleted} lead(s) from campaign.`);
+        await Promise.all([
+          fetchCampaignLeads(currentCampaign.id),
+          fetchCampaigns(),
+          fetchAnalytics(currentCampaign.id),
+        ]);
+        window.dispatchEvent(
+          new CustomEvent('scalepods:data-mutated', {
+            detail: { scope: 'leads', source: 'campaigns_leads_local', campaignId: currentCampaign.id },
+          })
+        );
+      },
+    });
   };
 
   const handleBulkBlocklistLeads = async () => {
@@ -5627,6 +5656,19 @@ export function SupabaseCampaignsView({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmState(null);
+        }}
+        title={confirmState?.title || ''}
+        description={confirmState?.description || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        onConfirm={async () => {
+          if (confirmState) await confirmState.onConfirm();
+        }}
+      />
     </div>
   );
 }
