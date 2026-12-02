@@ -125,6 +125,8 @@ export async function getWorkspaceEntitlements(
       .maybeSingle(),
   ]);
 
+  const { last_webhook_event_at: _omitWebhookTs, ...safeSubRow } = (subRes.data || {}) as Record<string, any>;
+
   const subscription: WorkspaceSubscriptionRecord = {
     workspace_id: workspaceId,
     plan_slug: 'free',
@@ -143,7 +145,7 @@ export async function getWorkspaceEntitlements(
     razorpay_short_url: null,
     last_payment_error: null,
     updated_at: now.toISOString(),
-    ...(subRes.data || {}),
+    ...safeSubRow,
   };
 
   const subscribedPlan = BILLING_PLANS[subscription.plan_slug] || BILLING_PLANS.free;

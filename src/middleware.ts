@@ -1,19 +1,38 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+const BROWSER_CSP = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https: blob:",
+  "font-src 'self' data:",
+  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+const STRICT_API_CSP = "default-src 'none'; frame-ancestors 'none'";
+
 function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse {
   res.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   res.headers.set('X-Frame-Options', 'DENY');
   res.headers.set('X-Content-Type-Options', 'nosniff');
   res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.headers.set('X-Permitted-Cross-Domain-Policies', 'none');
+  res.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.headers.set(
     'Permissions-Policy',
     'camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com")'
   );
-  res.headers.set(
-    'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data: https:; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.openai.com https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-  );
+  const isHtmlInvoiceEndpoint = /^\/api\/razorpay\/invoices\/[^/]+\/download$/.test(pathname);
+  const csp = pathname.startsWith('/api/') && !isHtmlInvoiceEndpoint ? STRICT_API_CSP : BROWSER_CSP;
+  res.headers.set('Content-Security-Policy', csp);
   if (pathname.startsWith('/api/')) {
     res.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
   }

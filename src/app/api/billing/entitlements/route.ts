@@ -16,12 +16,29 @@ export async function GET(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const entitlements = await getWorkspaceEntitlements(workspace.id);
+    const isOwner = workspace.owner_id === user.id;
+
+    const {
+      last_webhook_event_at: _omitLastWebhookEventAt,
+      razorpay_short_url,
+      razorpay_customer_id,
+      ...publicSubFields
+    } = (entitlements.subscription || {}) as Record<string, any>;
+
+    const scopedEntitlements = {
+      ...entitlements,
+      subscription: {
+        ...publicSubFields,
+        razorpay_short_url: isOwner ? (razorpay_short_url ?? null) : null,
+        razorpay_customer_id: isOwner ? (razorpay_customer_id ?? null) : null,
+      },
+    };
 
     return NextResponse.json({
       success: true,
-      entitlements,
+      entitlements: scopedEntitlements,
       plans: Object.values(BILLING_PLANS),
-      is_owner: workspace.owner_id === user.id,
+      is_owner: isOwner,
     });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
