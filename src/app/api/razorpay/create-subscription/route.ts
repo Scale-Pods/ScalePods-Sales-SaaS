@@ -7,11 +7,21 @@ import {
   getRazorpayPlanId,
   isPaidPlanSlug,
 } from '@/lib/billing/plans';
+import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/billing/security';
+import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+const CREATE_LOCKS_KEY = '__scalepods_rzp_create_locks__';
+function getCreateLocks(): Set<string> {
+  const g = globalThis as any;
+  if (!g[CREATE_LOCKS_KEY]) g[CREATE_LOCKS_KEY] = new Set<string>();
+  return g[CREATE_LOCKS_KEY];
+}
+
 export async function POST(request: NextRequest) {
+  let acquiredLockWsId: string | null = null;
   try {
     const { supabase, user } = await getSessionUser(request);
     if (!user) {
@@ -19,6 +29,16 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
+    if (!isWorkspaceOwner(workspace, user.id)) {
+      return NextResponse.json(
+        { success: false, error: 'Only the workspace owner can manage billing subscriptions.' },
+        { status: 403 }
+      );
+    }
+
+    const rateLimited = enforceBillingRateLimit('rzp_create_sub', workspace.id, request);
+    if (rateLimited) return rateLimited;
+
     const body = await request.json().catch(() => ({}));
     const planSlug = body.plan_slug;
 
@@ -32,15 +52,62 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const locks = getCreateLocks();
+    if (locks.has(workspace.id)) {
+      return NextResponse.json(
+        { success: false, error: 'Subscription creation already in progress. Please wait.' },
+        { status: 409 }
+      );
+    }
+    locks.add(workspace.id);
+    acquiredLockWsId = workspace.id;
+
     const planId = getRazorpayPlanId(planSlug);
-    const razorpay = getRazorpayClient();
     const admin = createAdminClient();
+    const keyId = (
+      process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
+      process.env.RAZORPAY_KEY_ID ||
+      ''
+    ).trim();
 
     const { data: existingSub } = await admin
       .from('workspace_subscriptions')
-      .select('razorpay_customer_id')
+      .select('*')
       .eq('workspace_id', workspace.id)
       .maybeSingle();
+
+    if (
+      existingSub &&
+      ['active', 'authenticated', 'pending'].includes(existingSub.subscription_status)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'SUBSCRIPTION_ALREADY_ACTIVE',
+          error: 'Workspace already has an active subscription. Cancel or wait for cycle end before starting a new one.',
+        },
+        { status: 409 }
+      );
+    }
+
+    // Reuse recent unpaid 'created' subscription for the exact same plan_slug
+    if (
+      existingSub &&
+      existingSub.subscription_status === 'created' &&
+      existingSub.plan_slug === planSlug &&
+      existingSub.razorpay_subscription_id &&
+      Date.now() - new Date(existingSub.updated_at).getTime() < 30 * 60 * 1000
+    ) {
+      return NextResponse.json({
+        success: true,
+        subscription_id: existingSub.razorpay_subscription_id,
+        key_id: keyId,
+        plan_slug: planSlug,
+        reused: true,
+      });
+    }
+
+    const razorpay = getRazorpayClient();
 
     let customerId = existingSub?.razorpay_customer_id || null;
     if (!customerId) {
@@ -87,17 +154,23 @@ export async function POST(request: NextRequest) {
       );
 
     if (upsertErr) {
+      console.error('[razorpay/create-subscription] DB upsert error:', upsertErr);
       return NextResponse.json(
-        { success: false, error: `Failed saving subscription: ${upsertErr.message}` },
+        { success: false, error: 'Failed to save subscription state. Please try again.' },
         { status: 500 }
       );
     }
 
-    const keyId = (
-      process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
-      process.env.RAZORPAY_KEY_ID ||
-      ''
-    ).trim();
+    await recordAuditLog({
+      workspaceId: workspace.id,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      action: 'billing.subscription_created',
+      resourceType: 'workspace_subscription',
+      resourceId: subscription.id,
+      request,
+      metadata: { plan_slug: planSlug },
+    });
 
     return NextResponse.json({
       success: true,
@@ -108,9 +181,14 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
+    console.error('[razorpay/create-subscription] Error:', err);
     return NextResponse.json(
-      { success: false, error: err?.error?.description || err?.message || 'Failed to create subscription' },
+      { success: false, error: 'Unable to initiate subscription checkout. Please try again.' },
       { status: 500 }
     );
+  } finally {
+    if (acquiredLockWsId) {
+      getCreateLocks().delete(acquiredLockWsId);
+    }
   }
 }

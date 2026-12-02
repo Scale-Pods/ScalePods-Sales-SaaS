@@ -3,9 +3,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { BillingPlanSlug, getPlanSlugByRazorpayPlanId } from '@/lib/billing/plans';
 import { SubscriptionStatus, syncWorkspaceQuotasRow } from '@/lib/billing/quotas';
+import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+const MAX_WEBHOOK_BYTES = 256 * 1024; // 256 KB
 
 function verifyWebhookSignature(rawBody: string, signature: string | null, secret: string): boolean {
   if (!signature || !secret) return false;
@@ -20,14 +23,28 @@ export async function POST(request: NextRequest) {
   const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
   if (!webhookSecret) {
     return NextResponse.json(
-      { ok: false, error: 'RAZORPAY_WEBHOOK_SECRET is not configured' },
+      { ok: false, error: 'Webhook verification is not configured.' },
       { status: 503 }
     );
   }
 
-  const rawBody = await request.text();
-  const signature = request.headers.get('x-razorpay-signature');
+  const contentLength = Number(request.headers.get('content-length') || 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_WEBHOOK_BYTES) {
+    return NextResponse.json(
+      { ok: false, error: 'Webhook payload exceeds 256 KB limit.' },
+      { status: 413 }
+    );
+  }
 
+  const rawBody = await request.text();
+  if (Buffer.byteLength(rawBody, 'utf8') > MAX_WEBHOOK_BYTES) {
+    return NextResponse.json(
+      { ok: false, error: 'Webhook payload exceeds 256 KB limit.' },
+      { status: 413 }
+    );
+  }
+
+  const signature = request.headers.get('x-razorpay-signature');
   if (!verifyWebhookSignature(rawBody, signature, webhookSecret)) {
     return NextResponse.json({ ok: false, error: 'Invalid webhook signature' }, { status: 400 });
   }
@@ -40,6 +57,7 @@ export async function POST(request: NextRequest) {
   }
 
   const eventType = String(event?.event || '');
+  const eventCreatedAt = Number(event?.created_at || 0);
   const subEntity = event?.payload?.subscription?.entity || null;
   const payEntity = event?.payload?.payment?.entity || null;
 
@@ -65,6 +83,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, ignored: true });
   }
 
+  // Out-of-order webhook guard: ignore stale events older than last applied event
+  const lastEventAt = Number(subRow.last_webhook_event_at || 0);
+  if (eventCreatedAt > 0 && lastEventAt > 0 && eventCreatedAt < lastEventAt) {
+    return NextResponse.json({ ok: true, stale: true });
+  }
+
   // Strict webhook idempotency via x-razorpay-event-id
   const eventId = (request.headers.get('x-razorpay-event-id') || '').trim();
   if (eventId) {
@@ -81,7 +105,8 @@ export async function POST(request: NextRequest) {
       .select('event_id');
 
     if (dedupErr) {
-      return NextResponse.json({ ok: false, error: dedupErr.message }, { status: 500 });
+      console.error('[razorpay/webhook] Dedup insert error:', dedupErr);
+      return NextResponse.json({ ok: false, error: 'Webhook processing error' }, { status: 500 });
     }
     if (!insertedEvent || insertedEvent.length === 0) {
       return NextResponse.json({ ok: true, duplicate: true });
@@ -119,7 +144,7 @@ export async function POST(request: NextRequest) {
       payEntity?.error_description ||
       payEntity?.error_reason ||
       'Payment failed — please update your payment method.';
-    effectiveQuotaSlug = nextPlanSlug; // Grace period: keep paid access while retrying
+    effectiveQuotaSlug = nextPlanSlug;
   } else if (
     [
       'subscription.halted',
@@ -153,11 +178,24 @@ export async function POST(request: NextRequest) {
       current_period_start: periodStart,
       current_period_end: periodEnd,
       last_payment_error: lastError,
+      last_webhook_event_at: Math.max(lastEventAt, eventCreatedAt),
       updated_at: nowIso,
     })
     .eq('workspace_id', subRow.workspace_id);
 
   await syncWorkspaceQuotasRow(subRow.workspace_id, effectiveQuotaSlug);
+
+  await recordAuditLog({
+    workspaceId: subRow.workspace_id,
+    action:
+      eventType === 'payment.failed' || eventType === 'subscription.pending'
+        ? 'billing.payment_failed'
+        : 'billing.webhook_applied',
+    resourceType: 'workspace_subscription',
+    resourceId: subscriptionId,
+    request,
+    metadata: { event_type: eventType, subscription_status: nextStatus, plan_slug: nextPlanSlug },
+  });
 
   return NextResponse.json({
     ok: true,

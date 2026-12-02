@@ -3,6 +3,8 @@ import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
 import { getRazorpayClient } from '@/lib/billing/plans';
+import { enforceBillingRateLimit, isWorkspaceOwner } from '@/lib/billing/security';
+import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -15,12 +17,15 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    if (workspace.owner_id !== user.id) {
+    if (!isWorkspaceOwner(workspace, user.id)) {
       return NextResponse.json(
         { success: false, error: 'Only the workspace owner can cancel billing subscriptions.' },
         { status: 403 }
       );
     }
+
+    const rateLimited = enforceBillingRateLimit('rzp_cancel_sub', workspace.id, request);
+    if (rateLimited) return rateLimited;
 
     const admin = createAdminClient();
     const { data: subRow } = await admin
@@ -47,6 +52,17 @@ export async function POST(request: NextRequest) {
       })
       .eq('workspace_id', workspace.id);
 
+    await recordAuditLog({
+      workspaceId: workspace.id,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      action: 'billing.subscription_cancelled',
+      resourceType: 'workspace_subscription',
+      resourceId: subRow.razorpay_subscription_id,
+      request,
+      metadata: { cancel_at_cycle_end: true },
+    });
+
     return NextResponse.json({
       success: true,
       cancel_at_cycle_end: true,
@@ -54,8 +70,9 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
+    console.error('[razorpay/cancel-subscription] Error:', err);
     return NextResponse.json(
-      { success: false, error: err?.error?.description || err?.message || 'Failed to cancel subscription' },
+      { success: false, error: 'Unable to cancel subscription right now. Please try again.' },
       { status: 500 }
     );
   }

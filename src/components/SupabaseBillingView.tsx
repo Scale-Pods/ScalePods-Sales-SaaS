@@ -51,22 +51,47 @@ interface EntitlementsData {
   };
 }
 
-function loadRazorpayCheckoutScript(): Promise<boolean> {
+function loadRazorpayCheckoutScript(timeoutMs = 10_000): Promise<boolean> {
   if (typeof window === 'undefined') return Promise.resolve(false);
   if (window.Razorpay) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(true));
-      existing.addEventListener('error', () => resolve(false));
-      return;
+    let settled = false;
+    const existing = document.querySelector(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+    ) as HTMLScriptElement | null;
+    const script = existing || document.createElement('script');
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
+    };
+
+    const finish = (ok: boolean, removeOnFail = false) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (!ok && removeOnFail && script.parentNode) {
+        script.parentNode.removeChild(script);
+      }
+      resolve(ok);
+    };
+
+    const onLoad = () => finish(Boolean(window.Razorpay), true);
+    const onError = () => finish(false, true);
+
+    const timer = setTimeout(() => {
+      finish(Boolean(window.Razorpay), true);
+    }, timeoutMs);
+
+    script.addEventListener('load', onLoad);
+    script.addEventListener('error', onError);
+
+    if (!existing) {
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      document.body.appendChild(script);
     }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
   });
 }
 
@@ -94,6 +119,7 @@ export function SupabaseBillingView() {
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -125,12 +151,33 @@ export function SupabaseBillingView() {
     loadRazorpayCheckoutScript();
   }, [fetchEntitlements]);
 
+  const handleSyncAndRefresh = async () => {
+    setSyncing(true);
+    try {
+      const res = await fetch('/api/razorpay/sync', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        if (data.synced) {
+          showToast('success', `Subscription synced (${data.subscription_status}).`);
+        }
+      } else if (data.error) {
+        showToast('error', data.error);
+      }
+    } catch {
+      showToast('error', 'Unable to sync subscription status right now.');
+    } finally {
+      await fetchEntitlements();
+      setSyncing(false);
+    }
+  };
+
   const handleSubscribe = async (planSlug: string) => {
     setBusyPlan(planSlug);
+    let checkoutOpened = false;
     try {
       const loaded = await loadRazorpayCheckoutScript();
       if (!loaded || !window.Razorpay) {
-        showToast('error', 'Unable to load Razorpay Checkout script.');
+        showToast('error', 'Unable to load Razorpay Checkout. Check network or content blockers and try again.');
         return;
       }
 
@@ -139,18 +186,27 @@ export function SupabaseBillingView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ plan_slug: planSlug }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         showToast('error', data.error || 'Failed to initiate subscription');
         return;
       }
 
+      const checkoutKey = data.key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      if (!checkoutKey || !data.subscription_id) {
+        showToast('error', 'Billing configuration is incomplete. Please try again shortly.');
+        return;
+      }
+
       const rzp = new window.Razorpay({
-        key: data.key_id,
+        key: checkoutKey,
         subscription_id: data.subscription_id,
         name: 'ScalePods Sales SaaS',
         description: `Subscription: ${planSlug.replace('_monthly', '').toUpperCase()}`,
         theme: { color: '#2563EB' },
+        modal: {
+          ondismiss: () => setBusyPlan(null),
+        },
         handler: async (response: any) => {
           try {
             const verifyRes = await fetch('/api/razorpay/verify-subscription', {
@@ -161,7 +217,7 @@ export function SupabaseBillingView() {
                 razorpay_signature: response.razorpay_signature,
               }),
             });
-            const verifyData = await verifyRes.json();
+            const verifyData = await verifyRes.json().catch(() => ({}));
             if (verifyRes.ok && verifyData.success) {
               showToast('success', `Plan activated (${verifyData.subscription_status}).`);
               fetchEntitlements();
@@ -170,14 +226,28 @@ export function SupabaseBillingView() {
             }
           } catch {
             showToast('error', 'Network error verifying subscription');
+          } finally {
+            setBusyPlan(null);
           }
         },
       });
+
+      if (typeof rzp.on === 'function') {
+        rzp.on('payment.failed', (resp: any) => {
+          setBusyPlan(null);
+          const desc = resp?.error?.description || 'Payment failed. Please try again.';
+          showToast('error', desc);
+        });
+      }
+
+      checkoutOpened = true;
       rzp.open();
     } catch {
       showToast('error', 'Failed to start Razorpay checkout');
     } finally {
-      setBusyPlan(null);
+      if (!checkoutOpened) {
+        setBusyPlan(null);
+      }
     }
   };
 
@@ -271,11 +341,12 @@ export function SupabaseBillingView() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={fetchEntitlements}
-            className="px-3 py-1.5 rounded-lg bg-[#18181c] border border-white/[0.1] text-xs text-zinc-300 inline-flex items-center gap-1.5 hover:text-white"
+            onClick={handleSyncAndRefresh}
+            disabled={syncing || loading}
+            className="px-3 py-1.5 rounded-lg bg-[#18181c] border border-white/[0.1] text-xs text-zinc-300 inline-flex items-center gap-1.5 hover:text-white disabled:opacity-50"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Refresh</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            <span>{syncing ? 'Syncing...' : 'Refresh'}</span>
           </button>
           {isOwner &&
             sub?.plan_slug !== 'free' &&
