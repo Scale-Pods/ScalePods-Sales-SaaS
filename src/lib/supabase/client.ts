@@ -8,5 +8,12 @@ export function createClient() {
     throw new Error('Missing Supabase URL or Publishable Key');
   }
 
-  return createBrowserClient(supabaseUrl, supabaseKey);
+  return createBrowserClient(supabaseUrl, supabaseKey, {
+    cookieOptions: {
+      path: '/',
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      // Host-only cookie isolation: explicitly never set `domain`.
+    },
+  });
 }

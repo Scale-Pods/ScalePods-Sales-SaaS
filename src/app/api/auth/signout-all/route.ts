@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { recordAuditLog } from '@/lib/audit-log';
+import { clearWorkspaceCookie } from '@/lib/cookies';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,10 +37,12 @@ export async function POST(request: NextRequest) {
       return safeApiError(error, { service: 'auth:signout-all', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       message: 'Signed out of all devices successfully',
     });
+    clearWorkspaceCookie(res);
+    return res;
   } catch (err: any) {
     return safeApiError(err, { service: 'auth:signout-all', action: 'handler_error', fallbackMessage: 'Failed to sign out of all devices', request });
   }

@@ -8,8 +8,12 @@ import {
   handleWorkspaceError,
   listUserWorkspaces,
   resolveRequestedWorkspaceIds,
-  WORKSPACE_COOKIE_NAME,
 } from '@/lib/workspace';
+import {
+  getWorkspaceCookieName,
+  parseCookieValue,
+  setWorkspaceCookie,
+} from '@/lib/cookies';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +25,9 @@ export async function GET(request: NextRequest) {
     }
 
     const { cookieId } = await resolveRequestedWorkspaceIds(request);
+    const hasCurrentHostCookie = Boolean(
+      parseCookieValue(request.headers.get('cookie'), getWorkspaceCookieName())
+    );
     const workspace = await getActiveWorkspace(supabase, user, request);
     const [role, workspaces] = await Promise.all([
       getWorkspaceRole(supabase, workspace, user.id),
@@ -49,14 +56,8 @@ export async function GET(request: NextRequest) {
       revoked_fallback: revokedFallback,
     });
 
-    if (!cookieId || revokedFallback) {
-      res.cookies.set(WORKSPACE_COOKIE_NAME, workspace.id, {
-        path: '/',
-        sameSite: 'lax',
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        maxAge: 30 * 24 * 60 * 60,
-      });
+    if (!cookieId || !hasCurrentHostCookie || revokedFallback) {
+      setWorkspaceCookie(res, workspace.id);
     }
 
     return res;
@@ -107,13 +108,7 @@ export async function POST(request: NextRequest) {
       workspaces,
     });
 
-    res.cookies.set(WORKSPACE_COOKIE_NAME, workspace.id, {
-      path: '/',
-      sameSite: 'lax',
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 30 * 24 * 60 * 60,
-    });
+    setWorkspaceCookie(res, workspace.id);
 
     return res;
   } catch (err: any) {

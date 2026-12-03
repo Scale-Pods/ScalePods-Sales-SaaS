@@ -1,6 +1,7 @@
 import { google } from 'googleapis';
 import { InternalAccountRecord, InboxMessageSummary, ThreadDetail, ThreadMessageItem, MailboxProfile } from './types';
 import { getGoogleRedirectUri } from './config';
+import type { OriginRequestLike } from './app-url';
 
 export const OAUTH_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
@@ -11,13 +12,13 @@ export const OAUTH_SCOPES = [
   'https://www.googleapis.com/auth/gmail.settings.basic',
 ];
 
-export function getOAuth2Client() {
+export function getOAuth2Client(req?: OriginRequestLike) {
   const clientId = process.env.GCP_CLIENT_ID;
   const clientSecret = process.env.GCP_CLIENT_SECRET;
   const redirectUri =
     process.env.GCP_redirect_uris ||
     process.env.GCP_REDIRECT_URIS ||
-    getGoogleRedirectUri();
+    getGoogleRedirectUri(req);
 
   if (!clientId || !clientSecret) {
     throw new Error('GCP_CLIENT_ID or GCP_CLIENT_SECRET is missing from environment variables.');
@@ -26,8 +27,8 @@ export function getOAuth2Client() {
   return new google.auth.OAuth2(clientId, clientSecret, redirectUri);
 }
 
-export function generateAuthUrl(state?: string): string {
-  const oauth2Client = getOAuth2Client();
+export function generateAuthUrl(state?: string, req?: OriginRequestLike): string {
+  const oauth2Client = getOAuth2Client(req);
   return oauth2Client.generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent',
@@ -37,8 +38,8 @@ export function generateAuthUrl(state?: string): string {
   });
 }
 
-export async function exchangeCodeForTokens(code: string) {
-  const oauth2Client = getOAuth2Client();
+export async function exchangeCodeForTokens(code: string, req?: OriginRequestLike) {
+  const oauth2Client = getOAuth2Client(req);
   const { tokens } = await oauth2Client.getToken(code);
   oauth2Client.setCredentials(tokens);
 

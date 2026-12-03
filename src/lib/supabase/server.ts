@@ -58,13 +58,15 @@ export async function createClient(token?: string) {
       },
       setAll(cookiesToSet) {
         try {
-          cookiesToSet.forEach(({ name, value, options }) =>
+          cookiesToSet.forEach(({ name, value, options }) => {
+            const { domain: _omitDomain, ...safeOptions } = options || {};
             cookieStore.set(name, value, {
-              ...options,
-              sameSite: (options?.sameSite as 'lax' | 'strict' | 'none') || 'lax',
-              secure: process.env.NODE_ENV === 'production' ? true : options?.secure,
-            })
-          );
+              ...safeOptions,
+              path: safeOptions?.path || '/',
+              sameSite: (safeOptions?.sameSite as 'lax' | 'strict' | 'none') || 'lax',
+              secure: process.env.NODE_ENV === 'production' ? true : safeOptions?.secure,
+            });
+          });
         } catch {
           // Can be safely ignored if middleware handles session refreshes
         }

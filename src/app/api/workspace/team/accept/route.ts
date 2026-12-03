@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { WORKSPACE_COOKIE_NAME } from '@/lib/workspace';
+import { setWorkspaceCookie } from '@/lib/cookies';
 import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -165,13 +165,7 @@ export async function POST(request: NextRequest) {
       role: assignedRole,
     });
 
-    res.cookies.set(WORKSPACE_COOKIE_NAME, invite.workspace_id, {
-      path: '/',
-      sameSite: 'lax',
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 30 * 24 * 60 * 60,
-    });
+    setWorkspaceCookie(res, invite.workspace_id);
 
     return res;
   } catch (err: any) {

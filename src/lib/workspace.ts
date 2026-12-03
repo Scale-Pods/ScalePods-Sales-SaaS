@@ -2,8 +2,13 @@ import { NextResponse } from 'next/server';
 import { cookies, headers } from 'next/headers';
 import { SupabaseClient, User } from '@supabase/supabase-js';
 import { createAdminClient } from './supabase/admin';
+import {
+  getWorkspaceCookieName,
+  readWorkspaceCookieFromHeader,
+  readWorkspaceCookieFromStore,
+} from './cookies';
 
-export const WORKSPACE_COOKIE_NAME = 'sp_workspace_id';
+export const WORKSPACE_COOKIE_NAME = getWorkspaceCookieName();
 export const WORKSPACE_HEADER_NAME = 'x-workspace-id';
 
 export type WorkspaceRole = 'owner' | 'admin' | 'member';
@@ -106,7 +111,7 @@ export async function resolveRequestedWorkspaceIds(request?: Request): Promise<{
       }
     }
     cookieId = normalizeUuid(
-      parseCookieFromHeader(request.headers.get('cookie'), WORKSPACE_COOKIE_NAME)
+      readWorkspaceCookieFromHeader(request.headers.get('cookie'))
     );
   }
 
@@ -122,7 +127,7 @@ export async function resolveRequestedWorkspaceIds(request?: Request): Promise<{
   if (!cookieId) {
     try {
       const store = await cookies();
-      cookieId = normalizeUuid(store.get(WORKSPACE_COOKIE_NAME)?.value);
+      cookieId = normalizeUuid(readWorkspaceCookieFromStore(store));
     } catch {
       // Not inside a Next.js request scope
     }

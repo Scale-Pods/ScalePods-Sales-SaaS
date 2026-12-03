@@ -3,6 +3,32 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+function getAllowedRequestOrigins(request: NextRequest): Set<string> {
+  const origins = new Set<string>();
+  if (request.nextUrl.origin && request.nextUrl.origin !== 'null') {
+    origins.add(request.nextUrl.origin);
+  }
+  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const host = forwardedHost || request.headers.get('host')?.trim();
+  if (host) {
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const proto =
+      forwardedProto ||
+      (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
+    try {
+      origins.add(new URL(`${proto}://${host}`).origin);
+    } catch {}
+  }
+  const envAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (envAppUrl) {
+    const withProto = /^https?:\/\//i.test(envAppUrl) ? envAppUrl : `https://${envAppUrl}`;
+    try {
+      origins.add(new URL(withProto).origin);
+    } catch {}
+  }
+  return origins;
+}
+
 const BROWSER_CSP = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com`,
@@ -110,9 +136,65 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  // Strict same-origin CSRF guard against sibling subdomains & cross-origin browser requests
+  const isCsrfExemptApi =
+    pathname === '/api/razorpay/webhook' ||
+    pathname.startsWith('/api/cron/') ||
+    pathname.startsWith('/api/unsubscribe') ||
+    pathname.startsWith('/api/t/') ||
+    pathname === '/api/campaigns/dispatch' ||
+    pathname === '/api/sync/replies';
+
+  if (
+    pathname.startsWith('/api/') &&
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) &&
+    !isCsrfExemptApi
+  ) {
+    const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+    if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+      return applySecurityHeaders(
+        NextResponse.json(
+          {
+            success: false,
+            error: 'Cross-origin request blocked',
+            code: 'CSRF_ORIGIN_MISMATCH',
+          },
+          { status: 403 }
+        ),
+        pathname
+      );
+    }
+
+    const originHeader = request.headers.get('origin')?.trim();
+    if (originHeader) {
+      let normalizedOrigin: string | null = null;
+      try {
+        normalizedOrigin = new URL(originHeader).origin;
+      } catch {
+        normalizedOrigin = null;
+      }
+      const allowedOrigins = getAllowedRequestOrigins(request);
+      if (!normalizedOrigin || !allowedOrigins.has(normalizedOrigin)) {
+        return applySecurityHeaders(
+          NextResponse.json(
+            {
+              success: false,
+              error: 'Cross-origin request blocked',
+              code: 'CSRF_ORIGIN_MISMATCH',
+            },
+            { status: 403 }
+          ),
+          pathname
+        );
+      }
+    }
+  }
+
   // Allow public routes (cron & dispatch/sync enforce their own CRON_SECRET Bearer check)
   const isPublicRoute =
     pathname === '/login' ||
+    pathname === '/auth/callback' ||
+    pathname.startsWith('/auth/callback/') ||
     pathname === '/security' ||
     pathname === '/privacy-center' ||
     pathname === '/help' ||
@@ -156,13 +238,15 @@ export async function middleware(request: NextRequest) {
         supabaseResponse = NextResponse.next({
           request: { headers: forwardedHeaders },
         });
-        cookiesToSet.forEach(({ name, value, options }) =>
+        cookiesToSet.forEach(({ name, value, options }) => {
+          const { domain: _omitDomain, ...safeOptions } = options || {};
           supabaseResponse.cookies.set(name, value, {
-            ...options,
-            sameSite: (options?.sameSite as 'lax' | 'strict' | 'none') || 'lax',
-            secure: process.env.NODE_ENV === 'production' ? true : options?.secure,
-          })
-        );
+            ...safeOptions,
+            path: safeOptions?.path || '/',
+            sameSite: (safeOptions?.sameSite as 'lax' | 'strict' | 'none') || 'lax',
+            secure: process.env.NODE_ENV === 'production' ? true : safeOptions?.secure,
+          });
+        });
       },
     },
     global: token

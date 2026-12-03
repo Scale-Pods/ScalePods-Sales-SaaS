@@ -4,6 +4,7 @@ import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, getWorkspaceRole, handleWorkspaceError } from '@/lib/workspace';
 import { recordAuditLog } from '@/lib/audit-log';
+import { clearWorkspaceCookie } from '@/lib/cookies';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,10 +61,12 @@ export async function DELETE(request: NextRequest) {
 
     await supabase.auth.signOut({ scope: 'global' });
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       message: 'Workspace and all connected credentials have been permanently deleted.',
     });
+    clearWorkspaceCookie(res);
+    return res;
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;

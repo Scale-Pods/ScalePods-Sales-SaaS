@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { exchangeCodeForTokens } from '@/lib/google';
-import { getAppBaseUrl } from '@/lib/app-url';
+import { getAppOrigin } from '@/lib/app-url';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace } from '@/lib/workspace';
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   const error = searchParams.get('error');
   const stateParam = searchParams.get('state');
 
-  const origin = getAppBaseUrl(request);
+  const origin = getAppOrigin(request);
 
   if (error) {
     console.error('OAuth authorization returned error:', error);
@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
     }
 
     // 2. Exchange authorization code for OAuth tokens & profile
-    const { tokens, profile } = await exchangeCodeForTokens(code);
+    const { tokens, profile } = await exchangeCodeForTokens(code, request);
 
     if (!profile.email) {
       throw new Error('Could not retrieve user email from Google Profile.');

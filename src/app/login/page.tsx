@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [returnToPath, setReturnToPath] = useState<string>('/');
@@ -26,10 +27,35 @@ export default function LoginPage() {
       if (params.get('expired') === '1') {
         setSessionExpiredNotice(true);
       }
+      const oauthErr = params.get('error');
+      if (oauthErr) {
+        setErrorMsg(oauthErr);
+      }
       const rawReturnTo = params.get('returnTo') || '/';
       setReturnToPath(sanitizeLocalRedirectPath(rawReturnTo, '/'));
     } catch {}
   }, []);
+
+  const handleGoogleSignIn = async () => {
+    setIsGoogleLoading(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const supabase = createClient();
+      const redirectTo = `${window.location.origin}/auth/callback?returnTo=${encodeURIComponent(returnToPath)}`;
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+        },
+      });
+      if (error) throw error;
+    } catch (err: any) {
+      console.error('Google OAuth error:', err);
+      setErrorMsg(err?.message || 'Unable to initiate Google sign-in.');
+      setIsGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,6 +183,51 @@ export default function LoginPage() {
               <span>{successMsg}</span>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={isLoading || isGoogleLoading}
+            className="w-full py-2.5 px-4 rounded-lg bg-[#16161A] hover:bg-white/[0.06] disabled:opacity-50 border border-white/[0.1] text-white font-medium text-xs flex items-center justify-center gap-2.5 transition-colors"
+          >
+            {isGoogleLoading ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Redirecting to Google...</span>
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.04c1.64 0 3.12.56 4.28 1.66l3.2-3.2C17.53 1.68 14.96.6 12 .6 7.36.6 3.36 3.26 1.44 7.14l3.73 2.9C6.06 7.36 8.79 5.04 12 5.04z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.71 2.88c2.17-2 3.71-4.95 3.71-8.7z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.17 14.96A7.18 7.18 0 0 1 4.79 12c0-1.03.18-2.02.38-2.96l-3.73-2.9A11.4 11.4 0 0 0 .6 12c0 1.84.44 3.58 1.24 5.14l3.33-2.18z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23.4c3.24 0 5.95-1.07 7.93-2.91l-3.71-2.88c-1.07.72-2.44 1.15-4.22 1.15-3.21 0-5.94-2.32-6.83-5.4l-3.33 2.18C3.76 19.94 7.58 23.4 12 23.4z"
+                  />
+                </svg>
+                <span>Continue with Google</span>
+              </>
+            )}
+          </button>
+
+          <div className="relative my-4">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-[#1e222b]" />
+            </div>
+            <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
+              <span className="bg-[#111318] px-2.5 text-zinc-500">or continue with email</span>
+            </div>
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {isSignUp && (

@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
       console.warn('Could not sign workspace state during Google OAuth init:', stateErr);
     }
 
-    const url = generateAuthUrl(state);
+    const url = generateAuthUrl(state, request);
     const clientId = process.env.GCP_CLIENT_ID || '';
 
     if (mode === 'json' || request.headers.get('accept')?.includes('application/json')) {
