@@ -1,7 +1,30 @@
 import crypto from 'crypto';
+import { cache } from 'react';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { User, SupabaseClient } from '@supabase/supabase-js';
+import { seedWorkspaceUserCache } from '@/lib/workspace-users';
+
+function buildUserFromClaims(claims: Record<string, any> | null | undefined): User | null {
+  const sub = typeof claims?.sub === 'string' ? claims.sub : '';
+  if (!sub) return null;
+  const email = typeof claims?.email === 'string' ? claims.email : undefined;
+  const userMeta =
+    claims?.user_metadata && typeof claims.user_metadata === 'object' ? claims.user_metadata : {};
+  const appMeta =
+    claims?.app_metadata && typeof claims.app_metadata === 'object' ? claims.app_metadata : {};
+
+  seedWorkspaceUserCache(sub, email, userMeta?.full_name);
+
+  return {
+    id: sub,
+    email,
+    app_metadata: appMeta,
+    user_metadata: userMeta,
+    aud: typeof claims?.aud === 'string' ? claims.aud : 'authenticated',
+    created_at: '',
+  } as User;
+}
 
 function verifyMiddlewareUser(request?: Request): User | null {
   if (!request) return null;
@@ -28,6 +51,7 @@ function verifyMiddlewareUser(request?: Request): User | null {
   try {
     const valid = crypto.timingSafeEqual(Buffer.from(sig, 'hex'), Buffer.from(expectedHex, 'hex'));
     if (!valid) return null;
+    seedWorkspaceUserCache(uid, email);
     return {
       id: uid,
       email: email || undefined,
@@ -45,7 +69,8 @@ export async function createClient(token?: string) {
   const cookieStore = await cookies();
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
+  const supabaseKey =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
     throw new Error('Missing Supabase URL or Publishable Key in server environment');
@@ -82,11 +107,23 @@ export async function createClient(token?: string) {
   });
 }
 
+export interface SessionUserOptions {
+  /**
+   * Set true on high-sensitivity mutations (billing/account/workspace delete)
+   * to force a live GoTrue `getUser()` revocation check instead of local JWT claims.
+   */
+  verifyRevocation?: boolean;
+}
+
 /**
- * Robust helper to extract authenticated Supabase client and User
- * from either incoming Authorization: Bearer <token> or SSR cookies.
+ * Verifies user identity from Bearer token or SSR cookies.
+ * Default path verifies asymmetric ES256 JWTs locally via `getClaims()` (or middleware HMAC),
+ * avoiding per-request `GET /auth/v1/user` network hops.
  */
-export async function getSessionUser(request?: Request): Promise<{
+export async function getSessionUser(
+  request?: Request,
+  options: SessionUserOptions = {}
+): Promise<{
   supabase: SupabaseClient;
   user: User | null;
 }> {
@@ -99,30 +136,51 @@ export async function getSessionUser(request?: Request): Promise<{
   }
 
   const supabase = await createClient(token);
-  const mwUser = verifyMiddlewareUser(request);
-  if (mwUser) {
-    return { supabase, user: mwUser };
+
+  if (!options.verifyRevocation) {
+    const mwUser = verifyMiddlewareUser(request);
+    if (mwUser) {
+      return { supabase, user: mwUser };
+    }
+
+    try {
+      const { data: claimsData } = token
+        ? await supabase.auth.getClaims(token)
+        : await supabase.auth.getClaims();
+      const claimsUser = buildUserFromClaims(claimsData?.claims as Record<string, any> | undefined);
+      if (claimsUser) {
+        return { supabase, user: claimsUser };
+      }
+    } catch {
+      // Fall through cleanly on malformed/invalid JWT
+    }
+
+    return { supabase, user: null };
   }
 
+  // Strict revocation-checked path for sensitive security & billing mutations
   let user: User | null = null;
-
   if (token) {
     try {
       const { data: tokenData } = await supabase.auth.getUser(token);
-      if (tokenData?.user) {
-        user = tokenData.user;
-      }
-    } catch (_) {}
+      if (tokenData?.user) user = tokenData.user;
+    } catch {}
   }
-
   if (!user) {
     try {
       const { data: cookieData } = await supabase.auth.getUser();
-      if (cookieData?.user) {
-        user = cookieData.user;
-      }
-    } catch (_) {}
+      if (cookieData?.user) user = cookieData.user;
+    } catch {}
+  }
+
+  if (user) {
+    seedWorkspaceUserCache(user.id, user.email, user.user_metadata?.full_name);
   }
 
   return { supabase, user };
 }
+
+/**
+ * Request-memoized helper for Server Components so auth resolves at most once per render.
+ */
+export const getCachedSessionUser = cache(async () => getSessionUser());

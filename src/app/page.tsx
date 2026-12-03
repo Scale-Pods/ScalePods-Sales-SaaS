@@ -335,17 +335,19 @@ function DashboardContent() {
   const loadProfileMeta = useCallback(async () => {
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: claimsData } = await supabase.auth.getClaims();
+      const claims = claimsData?.claims as Record<string, any> | undefined;
 
-      if (user) {
-        setUserEmail(user.email || null);
-        if (typeof user.user_metadata?.avatar_url === 'string') {
-          setUserAvatarUrl(user.user_metadata.avatar_url);
+      if (claims?.sub) {
+        if (typeof claims.email === 'string') {
+          setUserEmail(claims.email);
         }
-        if (typeof user.user_metadata?.full_name === 'string') {
-          setUserFullName(user.user_metadata.full_name);
+        const userMeta = claims.user_metadata as Record<string, any> | undefined;
+        if (typeof userMeta?.avatar_url === 'string') {
+          setUserAvatarUrl(userMeta.avatar_url);
+        }
+        if (typeof userMeta?.full_name === 'string') {
+          setUserFullName(userMeta.full_name);
         }
       }
 

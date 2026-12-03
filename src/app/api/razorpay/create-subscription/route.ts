@@ -25,7 +25,7 @@ function getCreateLocks(): Set<string> {
 export async function POST(request: NextRequest) {
   let acquiredLockWsId: string | null = null;
   try {
-    const { supabase, user } = await getSessionUser(request);
+    const { supabase, user } = await getSessionUser(request, { verifyRevocation: true });
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }

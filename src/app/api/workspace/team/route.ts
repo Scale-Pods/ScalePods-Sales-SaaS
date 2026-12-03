@@ -9,6 +9,7 @@ import {
   handleWorkspaceError,
   requireWorkspaceRole,
 } from '@/lib/workspace';
+import { resolveWorkspaceUsers } from '@/lib/workspace-users';
 import { recordAuditLog } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -40,35 +41,17 @@ export async function GET(request: NextRequest) {
         .order('created_at', { ascending: false }),
     ]);
 
-    const userMap = new Map<string, { email: string; name: string }>();
     const memberIds = Array.from(
       new Set([workspace.owner_id, ...(memberRows || []).map((m: any) => m.user_id)].filter(Boolean))
     );
-    await Promise.all(
-      memberIds.map(async (uid) => {
-        try {
-          const { data } = await admin.auth.admin.getUserById(uid);
-          if (data?.user) {
-            userMap.set(uid, {
-              email: data.user.email || uid,
-              name:
-                String(data.user.user_metadata?.full_name || '').trim() ||
-                data.user.email?.split('@')[0] ||
-                'Teammate',
-            });
-          }
-        } catch {
-          // Ignore individual user resolution failure
-        }
-      })
-    );
+    const resolvedUsersMap = await resolveWorkspaceUsers(memberIds);
 
     const members = (memberRows || []).map((m: any) => {
-      const info = userMap.get(m.user_id);
+      const info = resolvedUsersMap.get(m.user_id);
       return {
         user_id: m.user_id,
         email: info?.email || m.user_id,
-        name: info?.name || info?.email || m.user_id,
+        name: info?.full_name || info?.email || m.user_id,
         role: m.user_id === workspace.owner_id ? 'owner' : m.role || 'member',
         created_at: m.created_at,
       };
@@ -134,11 +117,11 @@ export async function POST(request: NextRequest) {
       .select('user_id')
       .eq('workspace_id', workspace.id);
     if (existingMembers && existingMembers.length > 0) {
-      const checks = await Promise.all(
-        existingMembers.map((m: any) => admin.auth.admin.getUserById(m.user_id).catch(() => null))
+      const resolvedMemberMap = await resolveWorkspaceUsers(
+        existingMembers.map((m: any) => m.user_id).filter(Boolean)
       );
-      const alreadyMember = checks.some(
-        (res) => res?.data?.user?.email?.toLowerCase().trim() === email
+      const alreadyMember = Array.from(resolvedMemberMap.values()).some(
+        (info) => info.email.toLowerCase().trim() === email
       );
       if (alreadyMember) {
         return NextResponse.json(

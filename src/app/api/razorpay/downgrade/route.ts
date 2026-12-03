@@ -12,7 +12,7 @@ export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
   try {
-    const { supabase, user } = await getSessionUser(request);
+    const { supabase, user } = await getSessionUser(request, { verifyRevocation: true });
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }

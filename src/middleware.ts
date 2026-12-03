@@ -216,8 +216,9 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/brand/') ||
     pathname.includes('.');
 
-  // Skip external Supabase GoTrue calls completely on stateless/public endpoints
-  // that neither personalize responses nor redirect logged-in users.
+  // Skip external Supabase GoTrue calls completely on server-to-server, cron, webhook,
+  // tracking, unsubscribe, and static/public paths so non-Supabase tokens (e.g. CRON_SECRET)
+  // never trigger 403 Token is malformed warnings in Supabase Auth logs.
   const isAuthBypassPublic =
     pathname === '/security' ||
     pathname === '/privacy-center' ||
@@ -227,6 +228,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/api/t/') ||
     pathname.startsWith('/api/cron/') ||
     pathname === '/api/razorpay/webhook' ||
+    pathname === '/api/campaigns/dispatch' ||
+    pathname === '/api/sync/replies' ||
     pathname.startsWith('/unsubscribe') ||
     pathname.startsWith('/api/unsubscribe') ||
     pathname === '/api/privacy/request' ||
@@ -244,6 +247,21 @@ export async function middleware(request: NextRequest) {
   let token: string | undefined;
   if (authHeader.startsWith('Bearer ')) {
     token = authHeader.substring(7).trim();
+  }
+
+  const hasSbAuthCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-'));
+
+  // Skip Supabase client creation completely on API requests with no auth cookie or Bearer token
+  if (pathname.startsWith('/api/') && !token && !hasSbAuthCookie) {
+    if (!isPublicRoute) {
+      return applySecurityHeaders(
+        NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
+        pathname
+      );
+    }
+    return applySecurityHeaders(supabaseResponse, pathname);
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -283,23 +301,41 @@ export async function middleware(request: NextRequest) {
       : undefined,
   });
 
-  let user = null;
+  let user: { id: string; email?: string } | null = null;
   if (token) {
     try {
-      const { data: tokenData } = await supabase.auth.getUser(token);
-      if (tokenData?.user) {
-        user = tokenData.user;
+      const { data: claimsData } = await supabase.auth.getClaims(token);
+      const claims = claimsData?.claims as Record<string, any> | undefined;
+      if (typeof claims?.sub === 'string' && claims.sub) {
+        user = {
+          id: claims.sub,
+          email: typeof claims.email === 'string' ? claims.email : undefined,
+        };
       }
     } catch (_) {}
-  }
-
-  if (!user) {
+  } else if (hasSbAuthCookie) {
     try {
-      const {
-        data: { user: cookieUser },
-      } = await supabase.auth.getUser();
-      user = cookieUser || null;
+      const { data: claimsData } = await supabase.auth.getClaims();
+      const claims = claimsData?.claims as Record<string, any> | undefined;
+      if (typeof claims?.sub === 'string' && claims.sub) {
+        user = {
+          id: claims.sub,
+          email: typeof claims.email === 'string' ? claims.email : undefined,
+        };
+      }
     } catch (_) {}
+
+    // Only hit GoTrue if cookie JWT claims failed (e.g. expired access token needing refresh)
+    if (!user) {
+      try {
+        const {
+          data: { user: refreshedUser },
+        } = await supabase.auth.getUser();
+        if (refreshedUser) {
+          user = { id: refreshedUser.id, email: refreshedUser.email };
+        }
+      } catch (_) {}
+    }
   }
 
   // If user is not authenticated and trying to access private page or private API

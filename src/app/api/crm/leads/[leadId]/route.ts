@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
+import { resolveWorkspaceUsers } from '@/lib/workspace-users';
 import { requirePlanFeature } from '@/lib/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/security';
 
@@ -137,11 +138,11 @@ export async function GET(
       campLeadIds.length > 0
         ? admin
             .from('email_tracking_events')
-            .select('id, campaign_id, campaign_lead_id, event_type, is_bot, created_at')
+            .select('id, campaign_id, campaign_lead_id, event_type, is_bot, occurred_at')
             .eq('workspace_id', workspace.id)
             .in('campaign_lead_id', campLeadIds)
             .eq('is_bot', false)
-            .order('created_at', { ascending: false })
+            .order('occurred_at', { ascending: false })
             .limit(40)
         : Promise.resolve({ data: [] as any[] }),
       dealIds.length > 0
@@ -164,35 +165,20 @@ export async function GET(
         : Promise.resolve({ data: [] as any[] }),
     ]);
 
-    // Resolve team member display emails safely
+    // Resolve team member display emails via cached profile resolver
     const memberIds = Array.from(
       new Set((membersRes.data || []).map((m: any) => m.user_id).filter(Boolean))
     );
-    const { data: profilesData } =
-      memberIds.length > 0
-        ? await admin
-            .from('user_profiles')
-            .select('user_id, full_name')
-            .in('user_id', memberIds)
-        : { data: [] as any[] };
-    const profileMap = new Map<string, string>(
-      (profilesData || []).map((p: any) => [p.user_id, p.full_name || ''])
-    );
-    const teamMembers = await Promise.all(
-      (membersRes.data || []).map(async (m: any) => {
-        let email = '';
-        try {
-          const { data: uData } = await admin.auth.admin.getUserById(m.user_id);
-          email = uData?.user?.email || '';
-        } catch {}
-        return {
-          user_id: m.user_id,
-          role: m.role,
-          full_name: profileMap.get(m.user_id) || '',
-          email: email || profileMap.get(m.user_id) || m.user_id.slice(0, 8),
-        };
-      })
-    );
+    const resolvedUsersMap = await resolveWorkspaceUsers(memberIds);
+    const teamMembers = (membersRes.data || []).map((m: any) => {
+      const info = resolvedUsersMap.get(m.user_id);
+      return {
+        user_id: m.user_id,
+        role: m.role,
+        full_name: info?.full_name || '',
+        email: info?.email || m.user_id.slice(0, 8),
+      };
+    });
 
     const primaryCl = (clRes.data || [])[0] || null;
     const primaryDeal = (dealsRes.data || [])[0] || null;
@@ -238,7 +224,7 @@ export async function GET(
         channel: 'email',
         kind: ev.event_type === 'click' ? 'link_clicked' : 'email_opened',
         title: ev.event_type === 'click' ? 'Prospect clicked a link' : 'Prospect opened outreach email',
-        timestamp: ev.created_at,
+        timestamp: ev.occurred_at,
       });
     }
 

@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/workspace';
+import { resolveWorkspaceUsers } from '@/lib/workspace-users';
 
 export const dynamic = 'force-dynamic';
 
@@ -198,25 +199,14 @@ export async function GET(request: NextRequest) {
           .filter((id): id is string => Boolean(id) && candidateUserIds.includes(id))
       )
     );
+    const resolvedUsersMap = await resolveWorkspaceUsers(assignedIdsNeeded);
     const memberProfileMap = new Map<string, { name: string; email: string }>();
-    await Promise.all(
-      assignedIdsNeeded.map(async (uid) => {
-        try {
-          const { data } = await admin.auth.admin.getUserById(uid);
-          if (data?.user) {
-            memberProfileMap.set(uid, {
-              name:
-                String(data.user.user_metadata?.full_name || '').trim() ||
-                data.user.email?.split('@')[0] ||
-                'Teammate',
-              email: data.user.email || '',
-            });
-          }
-        } catch {
-          // Ignore single member lookup failure
-        }
-      })
-    );
+    for (const [uid, info] of resolvedUsersMap.entries()) {
+      memberProfileMap.set(uid, {
+        name: info.full_name || info.email.split('@')[0] || 'Teammate',
+        email: info.email,
+      });
+    }
 
     const formatted = pageRows
       .map((row) => {
