@@ -1,10 +1,9 @@
 name = "scalepods-cron-pinger"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+keep_vars = true
 
 [triggers]
 crons = ["* * * * *"]
 
-[vars]
-# Set APP_URL in Cloudflare Dashboard or via wrangler secret/vars (no trailing slash)
-# Example: APP_URL = "https://your-app.vercel.app"
+# APP_URL and CRON_SECRET are managed in the Cloudflare Dashboard (`keep_vars = true` prevents overwrites on deploy)
