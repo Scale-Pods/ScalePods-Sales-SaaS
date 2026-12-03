@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton, PlanFeatureGateCard, InfoHoverCard } from '@/components/ui';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/client-cache';
+import { formatCompactQuotaLimit, formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/billing/format';
 export { PlanFeatureGateCard };
 
 declare global {
@@ -977,24 +978,20 @@ export function SupabaseBillingView() {
                 {/* Quota Specs */}
                 <div className="grid grid-cols-3 gap-1.5 text-center">
                   <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.05]">
-                    <div className="text-xs font-bold text-white font-mono">
-                      {plan.maxInboxes === -1 ? '∞' : plan.maxInboxes}
+                    <div className="text-xs font-bold text-white font-mono tabular-nums">
+                      {isUnlimitedQuota(plan.maxInboxes) ? 'Unlimited' : plan.maxInboxes}
                     </div>
                     <div className="text-[10px] text-zinc-500">Inboxes</div>
                   </div>
                   <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.05]">
-                    <div className="text-xs font-bold text-white font-mono">
-                      {plan.maxActiveLeads >= 1000
-                        ? `${plan.maxActiveLeads / 1000}K`
-                        : plan.maxActiveLeads}
+                    <div className="text-xs font-bold text-white font-mono tabular-nums">
+                      {formatCompactQuotaLimit(plan.maxActiveLeads)}
                     </div>
                     <div className="text-[10px] text-zinc-500">Leads</div>
                   </div>
                   <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.05]">
-                    <div className="text-xs font-bold text-white font-mono">
-                      {plan.maxMonthlyEmails >= 1000
-                        ? `${plan.maxMonthlyEmails / 1000}K`
-                        : plan.maxMonthlyEmails}
+                    <div className="text-xs font-bold text-white font-mono tabular-nums">
+                      {formatCompactQuotaLimit(plan.maxMonthlyEmails)}
                     </div>
                     <div className="text-[10px] text-zinc-500">Emails/mo</div>
                   </div>
@@ -1538,21 +1535,23 @@ export function SupabaseBillingView() {
 }
 
 function UsageBar({ label, used, max }: { label: string; used: number; max: number }) {
-  const isUnlimited = max === -1;
-  const pct = isUnlimited || max <= 0 ? 0 : Math.min(100, Math.round((used / max) * 100));
+  const isUnlimited = isUnlimitedQuota(max);
+  const pct = getQuotaProgressPercent(used, max);
   const over = !isUnlimited && used > max;
 
   return (
     <div className="p-4 rounded-xl bg-[#101013] border border-white/[0.08] space-y-2">
       <div className="flex items-center justify-between text-xs">
         <span className="text-zinc-400">{label}</span>
-        <span className={`font-mono font-medium ${over ? 'text-amber-300' : 'text-white'}`}>
-          {used.toLocaleString()} / {isUnlimited ? '∞' : max.toLocaleString()}
+        <span className={`font-mono font-medium tabular-nums ${over ? 'text-amber-300' : 'text-white'}`}>
+          {used.toLocaleString()} / {formatQuotaLimit(max)}
         </span>
       </div>
       <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
         <div
-          className={`h-full transition-all ${over || pct >= 90 ? 'bg-amber-400' : 'bg-blue-500'}`}
+          className={`h-full transition-all ${
+            isUnlimited ? 'bg-zinc-600/60' : over || pct >= 90 ? 'bg-amber-400' : 'bg-blue-500'
+          }`}
           style={{ width: isUnlimited ? '12%' : `${pct}%` }}
         />
       </div>

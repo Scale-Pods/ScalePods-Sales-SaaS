@@ -5,6 +5,7 @@ import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent, SkeletonBloc
 import { ContactDrawer } from '@/components/ContactDrawer';
 import { ScalePodsOrbitalLoader, ScalePodsEmptyEmblem } from '@/components/ui/animations';
 import { LeadImportModal } from './LeadImportModal';
+import { formatQuotaLimit } from '@/lib/billing/format';
 import { ScalePodsTooltip } from '@/components/ui/Tooltip';
 import { ScalePodsMicroLoader } from '@/components/ui/animations';
 import {
@@ -465,10 +466,10 @@ export function SupabaseLeadsCrmView() {
                   </div>
                 </ScalePodsTooltip>
                 {quota && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#27272A]">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#27272A] tabular-nums">
                     <Database className="w-3.5 h-3.5 text-zinc-400" />
                     <span className="font-semibold text-white">
-                      {quota.current_leads.toLocaleString()} / {quota.max_leads.toLocaleString()}
+                      {quota.current_leads.toLocaleString()} / {formatQuotaLimit(quota.max_leads)}
                     </span>
                     <span className="text-zinc-500">quota</span>
                   </div>

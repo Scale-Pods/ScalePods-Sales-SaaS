@@ -23,6 +23,7 @@ import {
   parseLeadImportFile,
   STANDARD_LEAD_FIELDS,
 } from '@/lib/lead-importer';
+import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/billing/format';
 
 export interface LeadQuotaInfo {
   current_leads: number;
@@ -630,13 +631,13 @@ export function LeadImportModal({
   };
 
   const quotaUsedPct =
-    quotaInfo && quotaInfo.max_leads > 0
-      ? Math.min(100, Math.round((quotaInfo.current_leads / quotaInfo.max_leads) * 100))
-      : 0;
+    quotaInfo ? getQuotaProgressPercent(quotaInfo.current_leads, quotaInfo.max_leads) : 0;
 
-  const isQuotaBlockedAll = Boolean(quotaInfo && quotaInfo.remaining_leads === 0 && (quotaPreview ? quotaPreview.attempted_new_leads > 0 : candidateLeads.length > 0));
+  const isUnlimitedLeads = Boolean(quotaInfo && isUnlimitedQuota(quotaInfo.max_leads));
+  const isQuotaBlockedAll = Boolean(quotaInfo && !isUnlimitedLeads && quotaInfo.remaining_leads === 0 && (quotaPreview ? quotaPreview.attempted_new_leads > 0 : candidateLeads.length > 0));
   const isShortfallSliceable = Boolean(
     quotaPreview &&
+      !isUnlimitedLeads &&
       quotaPreview.exceeds_quota &&
       quotaPreview.remaining_leads > 0
   );
@@ -712,21 +713,23 @@ export function LeadImportModal({
                   <span>
                     Workspace Lead Quota:{' '}
                     <strong className="text-white">
-                      {quotaInfo.current_leads.toLocaleString()} / {quotaInfo.max_leads.toLocaleString()}
+                      {quotaInfo.current_leads.toLocaleString()} / {formatQuotaLimit(quotaInfo.max_leads)}
                     </strong>{' '}
                     used
                   </span>
                 </span>
                 <span
                   className={`font-mono text-[11px] font-medium ${
-                    quotaInfo.remaining_leads === 0
+                    isUnlimitedLeads
+                      ? 'text-emerald-400'
+                      : quotaInfo.remaining_leads === 0
                       ? 'text-rose-400'
                       : quotaUsedPct >= 85
                       ? 'text-amber-300'
                       : 'text-emerald-400'
                   }`}
                 >
-                  {quotaInfo.remaining_leads.toLocaleString()} remaining
+                  {isUnlimitedLeads ? 'Unlimited' : `${quotaInfo.remaining_leads.toLocaleString()} remaining`}
                 </span>
               </div>
               <div className="h-1.5 w-full rounded-full bg-[#16161A] border border-white/[0.06] overflow-hidden">
@@ -1054,8 +1057,8 @@ export function LeadImportModal({
                 </div>
                 {quotaPreview.remaining_leads === 0 ? (
                   <div>
-                    Workspace lead limit reached ({quotaPreview.max_leads.toLocaleString()} /{' '}
-                    {quotaPreview.max_leads.toLocaleString()}). Remove unused leads or upgrade your
+                    Workspace lead limit reached ({quotaPreview.current_leads.toLocaleString()} /{' '}
+                    {formatQuotaLimit(quotaPreview.max_leads)}). Remove unused leads or upgrade your
                     plan to import more.
                   </div>
                 ) : (
@@ -1068,7 +1071,7 @@ export function LeadImportModal({
                     , but your workspace has{' '}
                     <strong>{quotaPreview.remaining_leads.toLocaleString()}</strong> lead slots
                     remaining ({quotaPreview.current_leads.toLocaleString()} /{' '}
-                    {quotaPreview.max_leads.toLocaleString()} used).
+                    {formatQuotaLimit(quotaPreview.max_leads)} used).
                   </div>
                 )}
               </div>

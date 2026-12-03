@@ -352,6 +352,7 @@ function DashboardContent() {
       const [ctxData, profData] = await Promise.all([
         cachedFetchJson('/api/workspace/context', { ttlMs: 30_000 }).catch(() => null),
         cachedFetchJson('/api/profile', { ttlMs: 30_000 }).catch(() => null),
+        cachedFetchJson('/api/billing/entitlements', { ttlMs: 30_000 }).catch(() => null),
       ]);
       if (ctxData?.success && ctxData.workspace) {
         setWorkspaceId(ctxData.workspace.id || '');
@@ -558,6 +559,41 @@ function DashboardContent() {
     }
   };
 
+  const prefetchedTabsRef = React.useRef<Set<TabView>>(new Set());
+  const prefetchTab = useCallback((tab: TabView) => {
+    if (prefetchedTabsRef.current.has(tab)) return;
+    prefetchedTabsRef.current.add(tab);
+    switch (tab) {
+      case 'fleet':
+        void import('@/components/SupabaseEmailAccountsView');
+        break;
+      case 'campaigns':
+        void import('@/components/SupabaseCampaignsView');
+        break;
+      case 'leads':
+        void import('@/components/SupabaseLeadsCrmView');
+        break;
+      case 'unibox':
+        void import('@/components/SupabaseUniboxView');
+        break;
+      case 'crm':
+        void import('@/components/SupabaseCrmView');
+        break;
+      case 'reports':
+        void import('@/components/SupabaseReportsView');
+        break;
+      case 'agents':
+        void import('@/components/SupabaseAgentsView');
+        break;
+      case 'ai-settings':
+        void import('@/components/SupabaseAiSettingsView');
+        break;
+      case 'settings':
+        void import('@/components/SupabaseSettingsHub');
+        break;
+    }
+  }, []);
+
   const navItems = [
     { id: 'fleet' as TabView, label: 'Email Accounts', icon: Mail, badge: inboxesCount > 0 ? inboxesCount : null },
     { id: 'campaigns' as TabView, label: 'Campaigns', icon: Send, badge: null },
@@ -650,6 +686,8 @@ function DashboardContent() {
                 <button
                   key={item.id}
                   onClick={() => navigateToTab(item.id)}
+                  onMouseEnter={() => prefetchTab(item.id)}
+                  onFocus={() => prefetchTab(item.id)}
                   aria-label={item.label}
                   title={item.label}
                   className={`relative w-full h-10 px-3 rounded-xl flex items-center gap-3 transition-colors duration-150 ${
@@ -686,6 +724,8 @@ function DashboardContent() {
           <button
             type="button"
             onClick={() => navigateToTab('settings', 'profile')}
+            onMouseEnter={() => prefetchTab('settings')}
+            onFocus={() => prefetchTab('settings')}
             aria-label="Settings"
             title="Settings"
             className={`w-full h-10 px-3 rounded-xl flex items-center gap-3 transition-colors duration-150 ${
@@ -853,6 +893,8 @@ function DashboardContent() {
                         navigateToTab(item.id);
                         setMobileNavOpen(false);
                       }}
+                      onMouseEnter={() => prefetchTab(item.id)}
+                      onFocus={() => prefetchTab(item.id)}
                       className={`w-full px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-colors ${
                         isActive
                           ? 'bg-blue-600 text-white'

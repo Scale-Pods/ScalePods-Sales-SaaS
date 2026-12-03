@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { BILLING_PLANS, BillingPlanConfig, BillingPlanSlug } from './plans';
+import { formatQuotaLimit, isUnlimitedQuota } from './format';
 
 export type SubscriptionStatus =
   | 'free'
@@ -155,7 +156,7 @@ export async function getWorkspaceEntitlements(
   const inboxRows = (inboxRes.data || []) as Array<{ id: string; email: string }>;
   const inboxesUsed = inboxRows.length;
   const pausedAccounts =
-    effectivePlan.maxInboxes !== -1 && inboxesUsed > effectivePlan.maxInboxes
+    !isUnlimitedQuota(effectivePlan.maxInboxes) && inboxesUsed > effectivePlan.maxInboxes
       ? inboxRows.slice(effectivePlan.maxInboxes)
       : [];
 
@@ -194,11 +195,11 @@ export async function getWorkspaceEntitlements(
 export async function assertCanAddInbox(workspaceId: string): Promise<void> {
   const ent = await getWorkspaceEntitlements(workspaceId);
   if (
-    ent.usage.inboxes_max !== -1 &&
+    !isUnlimitedQuota(ent.usage.inboxes_max) &&
     ent.usage.inboxes_used >= ent.usage.inboxes_max
   ) {
     const err: any = new Error(
-      `Plan limit reached: ${ent.usage.inboxes_used}/${ent.usage.inboxes_max} inboxes on ${ent.effective_plan.name}. Upgrade your plan to connect more inboxes.`
+      `Plan limit reached: ${ent.usage.inboxes_used}/${formatQuotaLimit(ent.usage.inboxes_max)} inboxes on ${ent.effective_plan.name}. Upgrade your plan to connect more inboxes.`
     );
     err.statusCode = 402;
     err.code = 'PLAN_LIMIT_EXCEEDED';
@@ -211,12 +212,15 @@ export async function assertCanImportLeads(
   netNewCount: number
 ): Promise<{ allowed: boolean; code?: 'PLAN_LIMIT_EXCEEDED'; error?: string }> {
   const ent = await getWorkspaceEntitlements(workspaceId);
+  if (isUnlimitedQuota(ent.usage.active_leads_max)) {
+    return { allowed: true };
+  }
   const projected = ent.usage.active_leads_used + Math.max(0, netNewCount);
   if (projected > ent.usage.active_leads_max) {
     return {
       allowed: false,
       code: 'PLAN_LIMIT_EXCEEDED',
-      error: `Plan limit reached: importing ${netNewCount} leads would reach ${projected}/${ent.usage.active_leads_max} active leads on ${ent.effective_plan.name}.`,
+      error: `Plan limit reached: importing ${netNewCount} leads would reach ${projected}/${formatQuotaLimit(ent.usage.active_leads_max)} active leads on ${ent.effective_plan.name}.`,
     };
   }
   return { allowed: true };
@@ -233,11 +237,14 @@ export async function canDispatchForWorkspace(
       reason: 'Subscription payment halted — update payment method in Billing to resume sending.',
     };
   }
-  if (ent.usage.monthly_emails_used >= ent.usage.monthly_emails_max) {
+  if (
+    !isUnlimitedQuota(ent.usage.monthly_emails_max) &&
+    ent.usage.monthly_emails_used >= ent.usage.monthly_emails_max
+  ) {
     return {
       allowed: false,
       code: 'PLAN_LIMIT_EXCEEDED',
-      reason: `Monthly email limit reached (${ent.usage.monthly_emails_used}/${ent.usage.monthly_emails_max}) on ${ent.effective_plan.name}.`,
+      reason: `Monthly email limit reached (${ent.usage.monthly_emails_used}/${formatQuotaLimit(ent.usage.monthly_emails_max)}) on ${ent.effective_plan.name}.`,
     };
   }
   return { allowed: true };
@@ -254,7 +261,7 @@ export async function getDispatchInboxPolicyForWorkspace(workspaceId: string): P
 }> {
   const ent = await getWorkspaceEntitlements(workspaceId);
   const maxInboxes = ent.usage.inboxes_max;
-  if (maxInboxes === -1 || !ent.over_limit_inboxes.is_over_limit) {
+  if (isUnlimitedQuota(maxInboxes) || !ent.over_limit_inboxes.is_over_limit) {
     return {
       allowedAccountIds: null,
       pausedAccountIds: new Set<string>(),

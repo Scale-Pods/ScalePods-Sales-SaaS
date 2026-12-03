@@ -35,15 +35,18 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const actionFilter = searchParams.get('action')?.trim();
     const format = searchParams.get('format')?.trim();
-    const rawLimit = Number(searchParams.get('limit') || 100);
+    const rawLimit = Number(searchParams.get('limit') || 25);
     const rawOffset = Number(searchParams.get('offset') || 0);
-    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.floor(rawLimit)), 500) : 100;
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.floor(rawLimit)), 100) : 25;
     const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
 
-    // 1. Query Security Audit Logs (gracefully handle if migration 011 isn't applied yet)
     let auditQuery = supabase
       .from('audit_logs')
-      .select('id, actor_email, action, resource_type, resource_id, affected_count, ip_address, metadata, created_at')
+      .select(
+        format === 'csv'
+          ? 'id, actor_email, action, resource_type, resource_id, affected_count, ip_address, metadata, created_at'
+          : 'id, actor_email, action, resource_type, resource_id, affected_count, ip_address, created_at'
+      )
       .eq('workspace_id', workspace.id)
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
@@ -52,10 +55,9 @@ export async function GET(request: NextRequest) {
       auditQuery = auditQuery.eq('action', actionFilter);
     }
 
-    const { data: auditRows, error: auditErr } = await auditQuery;
-    const auditLogs = auditErr ? [] : auditRows || [];
-
     if (format === 'csv') {
+      const { data: auditRows, error: auditErr } = await auditQuery;
+      const auditLogs = auditErr ? [] : auditRows || [];
       const header = ['Timestamp', 'Activity', 'Actor', 'Resource Type', 'Resource ID', 'Affected Count', 'IP Address'];
       const lines = [
         header.map(csvCell).join(','),
@@ -82,13 +84,20 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 2. Query Outbound/Inbound Message Logs
-    const { data: rows, error } = await supabase
-      .from('messages')
-      .select('id, email_account_id, direction, from_email, to_email, subject, message_id, received_at')
-      .eq('workspace_id', workspace.id)
-      .order('received_at', { ascending: false })
-      .limit(50);
+    // Run Security Audit Logs & Message Logs concurrently in a single DB round-trip batch
+    const [auditRes, msgRes] = await Promise.all([
+      auditQuery,
+      supabase
+        .from('messages')
+        .select('id, email_account_id, direction, from_email, to_email, subject, message_id, received_at')
+        .eq('workspace_id', workspace.id)
+        .order('received_at', { ascending: false })
+        .limit(Math.min(limit, 50)),
+    ]);
+
+    const auditErr = auditRes.error;
+    const auditLogs = auditErr ? [] : auditRes.data || [];
+    const { data: rows, error } = msgRes;
 
     if (error) {
       return safeApiError(error, { service: 'logs', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });

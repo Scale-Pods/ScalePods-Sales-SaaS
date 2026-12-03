@@ -27,6 +27,7 @@ import {
 import { Select, Checkbox, InfoTooltip } from '@/components/ui';
 import { createClient } from '@/lib/supabase/client';
 import { cachedFetchJson } from '@/lib/client-cache';
+import { formatQuotaLimit } from '@/lib/billing/format';
 
 interface SupabaseProfileViewProps {
   onOpenSecurityModal: () => void;
@@ -611,23 +612,23 @@ export function SupabaseProfileView({
             })()}
 
             {usage && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 tabular-nums">
                 <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A]">
                   <span className="text-[10px] text-zinc-500 block">Inboxes</span>
                   <span className="text-xs font-semibold text-white font-mono">
-                    {usage.inboxes?.used ?? 0} / {usage.inboxes?.max ?? 5}
+                    {usage.inboxes?.used ?? 0} / {formatQuotaLimit(usage.inboxes?.max ?? 5)}
                   </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A]">
                   <span className="text-[10px] text-zinc-500 block">Active Leads</span>
                   <span className="text-xs font-semibold text-white font-mono">
-                    {(usage.leads?.used ?? 0).toLocaleString()} / {(usage.leads?.max ?? 1000).toLocaleString()}
+                    {(usage.leads?.used ?? 0).toLocaleString()} / {formatQuotaLimit(usage.leads?.max ?? 1000)}
                   </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A]">
                   <span className="text-[10px] text-zinc-500 block">Monthly Sends</span>
                   <span className="text-xs font-semibold text-white font-mono">
-                    {(usage.monthly_sends?.used ?? 0).toLocaleString()} / {(usage.monthly_sends?.max ?? 5000).toLocaleString()}
+                    {(usage.monthly_sends?.used ?? 0).toLocaleString()} / {formatQuotaLimit(usage.monthly_sends?.max ?? 5000)}
                   </span>
                 </div>
               </div>

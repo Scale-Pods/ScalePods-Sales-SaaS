@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
-import { createAdminClient } from '@/lib/supabase/admin';
 import {
   getActiveWorkspace,
   getWorkspaceRole,
@@ -24,22 +23,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { cookieId } = await resolveRequestedWorkspaceIds(request);
+    const [{ cookieId }, workspace] = await Promise.all([
+      resolveRequestedWorkspaceIds(request),
+      getActiveWorkspace(supabase, user, request),
+    ]);
     const hasCurrentHostCookie = Boolean(
       parseCookieValue(request.headers.get('cookie'), getWorkspaceCookieName())
     );
-    const workspace = await getActiveWorkspace(supabase, user, request);
     const [role, workspaces] = await Promise.all([
       getWorkspaceRole(supabase, workspace, user.id),
       listUserWorkspaces(user.id),
     ]);
-
-    const admin = createAdminClient();
-    const { data: wsRow } = await admin
-      .from('workspaces')
-      .select('physical_address')
-      .eq('id', workspace.id)
-      .maybeSingle();
 
     const revokedFallback = Boolean(cookieId && cookieId !== workspace.id);
     const res = NextResponse.json({
@@ -48,7 +42,7 @@ export async function GET(request: NextRequest) {
         id: workspace.id,
         name: workspace.name,
         owner_id: workspace.owner_id,
-        physical_address: wsRow?.physical_address || workspace.physical_address || '',
+        physical_address: workspace.physical_address || '',
       },
       workspace_role: role,
       role,

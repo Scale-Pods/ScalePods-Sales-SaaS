@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { Checkbox, Select, ScalePodsTooltip, InfoTooltip, InfoHoverCard, ConfirmDialog, SkeletonBlock } from '@/components/ui';
 import { cachedFetchJson } from '@/lib/client-cache';
+import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/billing/format';
 import type { WorkspaceRole } from '@/lib/workspace';
 import {
   ScalePodsOrbitalLoader,
@@ -771,20 +772,19 @@ export function SupabaseEmailAccountsView({
             </span>
           </div>
           <div className="mt-3">
-            <div className="flex items-baseline justify-between text-xs">
+            <div className="flex items-baseline justify-between text-xs tabular-nums">
               <span className="text-xl font-bold text-white font-mono">
                 {usage?.inboxes.used ?? accounts.length}
               </span>
-              <span className="text-[#9ca3af] font-mono">/ {usage?.inboxes.max ?? 5} inboxes</span>
+              <span className="text-[#9ca3af] font-mono">/ {formatQuotaLimit(usage?.inboxes.max ?? 5, 'inboxes')}</span>
             </div>
             <div className="w-full bg-[#1e222b] h-1.5 rounded-full mt-2 overflow-hidden">
               <div
-                className="bg-blue-500 h-full rounded-full transition-all duration-300"
+                className={`${isUnlimitedQuota(usage?.inboxes.max ?? 5) ? 'bg-zinc-600/60' : 'bg-blue-500'} h-full rounded-full transition-all duration-300`}
                 style={{
-                  width: `${Math.min(
-                    100,
-                    (((usage?.inboxes.used ?? accounts.length) / (usage?.inboxes.max || 5)) * 100)
-                  )}%`,
+                  width: isUnlimitedQuota(usage?.inboxes.max ?? 5)
+                    ? '12%'
+                    : `${getQuotaProgressPercent(usage?.inboxes.used ?? accounts.length, usage?.inboxes.max ?? 5)}%`,
                 }}
               />
             </div>
@@ -800,22 +800,21 @@ export function SupabaseEmailAccountsView({
             </span>
           </div>
           <div className="mt-3">
-            <div className="flex items-baseline justify-between gap-2 text-xs">
+            <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
               <span className="text-xl font-bold text-white font-mono whitespace-nowrap">
                 {(usage?.leads.used ?? 0).toLocaleString()}
               </span>
               <span className="text-[#9ca3af] font-mono whitespace-nowrap">
-                / {(usage?.leads.max ?? 1000) >= 999999 ? 'Unlimited' : `${(usage?.leads.max ?? 1000).toLocaleString()} leads`}
+                / {formatQuotaLimit(usage?.leads.max ?? 1000, 'leads')}
               </span>
             </div>
             <div className="w-full bg-[#18181B] h-1.5 rounded-full mt-2 overflow-hidden border border-[#27272A]">
               <div
-                className="bg-indigo-500 h-full rounded-full transition-all duration-300"
+                className={`${isUnlimitedQuota(usage?.leads.max ?? 1000) ? 'bg-zinc-600/60' : 'bg-indigo-500'} h-full rounded-full transition-all duration-300`}
                 style={{
-                  width: `${Math.min(
-                    100,
-                    (((usage?.leads.used ?? 0) / (usage?.leads.max || 1000)) * 100)
-                  )}%`,
+                  width: isUnlimitedQuota(usage?.leads.max ?? 1000)
+                    ? '12%'
+                    : `${getQuotaProgressPercent(usage?.leads.used ?? 0, usage?.leads.max ?? 1000)}%`,
                 }}
               />
             </div>
@@ -836,26 +835,27 @@ export function SupabaseEmailAccountsView({
             )}
           </div>
           <div className="mt-3">
-            <div className="flex items-baseline justify-between gap-2 text-xs">
+            <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
               <span className="text-xl font-bold text-white font-mono whitespace-nowrap">
                 {(usage?.monthly_sends.used ?? 0).toLocaleString()}
               </span>
               <span className="text-[#9ca3af] font-mono whitespace-nowrap">
-                / {(usage?.monthly_sends.max ?? 5000) >= 999999 ? 'Unlimited' : `${(usage?.monthly_sends.max ?? 5000).toLocaleString()} sends`}
+                / {formatQuotaLimit(usage?.monthly_sends.max ?? 5000, 'sends')}
               </span>
             </div>
             <div className="w-full bg-[#18181B] h-1.5 rounded-full mt-2 overflow-hidden border border-[#27272A]">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  (usage?.monthly_sends.used ?? 0) >= (usage?.monthly_sends.max ?? 5000)
+                  isUnlimitedQuota(usage?.monthly_sends.max ?? 5000)
+                    ? 'bg-zinc-600/60'
+                    : (usage?.monthly_sends.used ?? 0) >= (usage?.monthly_sends.max ?? 5000)
                     ? 'bg-rose-500'
                     : 'bg-emerald-500'
                 }`}
                 style={{
-                  width: `${Math.min(
-                    100,
-                    (((usage?.monthly_sends.used ?? 0) / (usage?.monthly_sends.max || 5000)) * 100)
-                  )}%`,
+                  width: isUnlimitedQuota(usage?.monthly_sends.max ?? 5000)
+                    ? '12%'
+                    : `${getQuotaProgressPercent(usage?.monthly_sends.used ?? 0, usage?.monthly_sends.max ?? 5000)}%`,
                 }}
               />
             </div>

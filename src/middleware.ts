@@ -213,7 +213,32 @@ export async function middleware(request: NextRequest) {
     pathname === '/api/campaigns/dispatch' || // Has internal CRON_SECRET & Bearer auth validation
     pathname === '/api/sync/replies' || // Has internal CRON_SECRET & Bearer auth validation
     pathname.startsWith('/_next') ||
+    pathname.startsWith('/brand/') ||
     pathname.includes('.');
+
+  // Skip external Supabase GoTrue calls completely on stateless/public endpoints
+  // that neither personalize responses nor redirect logged-in users.
+  const isAuthBypassPublic =
+    pathname === '/security' ||
+    pathname === '/privacy-center' ||
+    pathname === '/help' ||
+    pathname.startsWith('/help/') ||
+    pathname === '/api/health' ||
+    pathname.startsWith('/api/t/') ||
+    pathname.startsWith('/api/cron/') ||
+    pathname === '/api/razorpay/webhook' ||
+    pathname.startsWith('/unsubscribe') ||
+    pathname.startsWith('/api/unsubscribe') ||
+    pathname === '/api/privacy/request' ||
+    pathname === '/auth/callback' ||
+    pathname.startsWith('/auth/callback/') ||
+    pathname.startsWith('/api/auth/callback') ||
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/brand/');
+
+  if (isAuthBypassPublic) {
+    return applySecurityHeaders(supabaseResponse, pathname);
+  }
 
   const authHeader = request.headers.get('authorization') || '';
   let token: string | undefined;
@@ -312,6 +337,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|brand/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };

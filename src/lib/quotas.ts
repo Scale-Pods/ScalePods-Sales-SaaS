@@ -6,6 +6,7 @@
 import { createAdminClient } from './supabase/admin';
 import { queryInChunks } from './chunked-supabase';
 import { assertCanAddInbox, getWorkspaceEntitlements } from './billing/quotas';
+import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from './billing/format';
 
 export interface WorkspaceQuotaRecord {
   workspace_id: string;
@@ -146,12 +147,13 @@ export interface LeadQuotaEnforcementResult extends LeadQuotaPreviewResult {
 export async function getWorkspaceLeadQuotaStatus(workspaceId: string): Promise<LeadQuotaStatus> {
   const ent = await getWorkspaceEntitlements(workspaceId);
   const currentLeads = ent.usage.active_leads_used;
-  const maxLeads = Math.max(0, Number(ent.usage.active_leads_max || 0));
+  const maxLeads = Number(ent.usage.active_leads_max || 0);
+  const unlimited = isUnlimitedQuota(maxLeads);
 
   return {
     current_leads: currentLeads,
-    max_leads: maxLeads,
-    remaining_leads: Math.max(0, maxLeads - currentLeads),
+    max_leads: unlimited ? 999999 : Math.max(0, maxLeads),
+    remaining_leads: unlimited ? 999999 : Math.max(0, maxLeads - currentLeads),
     plan_tier: ent.effective_plan.slug,
   };
 }
@@ -218,11 +220,11 @@ export async function enforceLeadQuotaBeforeInsert(
 ): Promise<LeadQuotaEnforcementResult> {
   const preview = await previewNetNewLeads(workspaceId, candidateEmails);
 
-  if (preview.attempted_new_leads > preview.remaining_leads) {
+  if (!isUnlimitedQuota(preview.max_leads) && preview.attempted_new_leads > preview.remaining_leads) {
     const errorMsg =
       preview.remaining_leads === 0
-        ? `Workspace lead limit reached (${preview.current_leads.toLocaleString()} / ${preview.max_leads.toLocaleString()}). Remove unused leads or upgrade your plan to import more.`
-        : `This import contains ${preview.attempted_new_leads.toLocaleString()} new leads, but your workspace has ${preview.remaining_leads.toLocaleString()} lead slots remaining (${preview.current_leads.toLocaleString()} / ${preview.max_leads.toLocaleString()} used).`;
+        ? `Workspace lead limit reached (${preview.current_leads.toLocaleString()} / ${formatQuotaLimit(preview.max_leads)}). Remove unused leads or upgrade your plan to import more.`
+        : `This import contains ${preview.attempted_new_leads.toLocaleString()} new leads, but your workspace has ${preview.remaining_leads.toLocaleString()} lead slots remaining (${preview.current_leads.toLocaleString()} / ${formatQuotaLimit(preview.max_leads)} used).`;
 
     return {
       ...preview,
@@ -243,9 +245,9 @@ export async function enforceLeadQuotaBeforeInsert(
  */
 export async function checkCanEnrollLeads(workspaceId: string, additionalCount: number): Promise<void> {
   const status = await getWorkspaceLeadQuotaStatus(workspaceId);
-  if (additionalCount > status.remaining_leads) {
+  if (!isUnlimitedQuota(status.max_leads) && additionalCount > status.remaining_leads) {
     const err: any = new Error(
-      `Plan quota reached: Adding ${additionalCount} leads exceeds your plan limit of ${status.max_leads} active leads (${status.current_leads} currently stored).`
+      `Plan quota reached: Adding ${additionalCount} leads exceeds your plan limit of ${formatQuotaLimit(status.max_leads)} active leads (${status.current_leads} currently stored).`
     );
     err.statusCode = 400;
     err.code = 'LEAD_QUOTA_EXCEEDED';
@@ -262,6 +264,14 @@ export async function checkCanSendEmails(
   sendCount: number = 1
 ): Promise<{ allowed: boolean; remaining: number; limit: number; used: number }> {
   const quota = await getWorkspaceQuota(workspaceId);
+  if (isUnlimitedQuota(quota.max_monthly_sends)) {
+    return {
+      allowed: true,
+      remaining: 999999,
+      limit: quota.max_monthly_sends,
+      used: quota.monthly_sends_used,
+    };
+  }
   const remaining = Math.max(0, quota.max_monthly_sends - quota.monthly_sends_used);
   return {
     allowed: remaining >= sendCount,
@@ -315,17 +325,17 @@ export async function getWorkspaceUsageSummary(workspaceId: string): Promise<Wor
     inboxes: {
       used: inboxesUsed,
       max: quota.max_email_accounts,
-      percent: Math.min(100, Math.round((inboxesUsed / (quota.max_email_accounts || 1)) * 100)),
+      percent: getQuotaProgressPercent(inboxesUsed, quota.max_email_accounts),
     },
     leads: {
       used: leadsUsed,
       max: quota.max_active_leads,
-      percent: Math.min(100, Math.round((leadsUsed / (quota.max_active_leads || 1)) * 100)),
+      percent: getQuotaProgressPercent(leadsUsed, quota.max_active_leads),
     },
     monthly_sends: {
       used: sendsUsed,
       max: quota.max_monthly_sends,
-      percent: Math.min(100, Math.round((sendsUsed / (quota.max_monthly_sends || 1)) * 100)),
+      percent: getQuotaProgressPercent(sendsUsed, quota.max_monthly_sends),
     },
   };
 }
