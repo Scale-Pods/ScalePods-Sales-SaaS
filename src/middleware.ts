@@ -29,14 +29,29 @@ function getAllowedRequestOrigins(request: NextRequest): Set<string> {
   return origins;
 }
 
+function getSupabaseOrigins(): { https: string; wss: string } {
+  const raw = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
+  try {
+    const u = new URL(raw);
+    return { https: u.origin, wss: `wss://${u.host}` };
+  } catch {
+    return {
+      https: 'https://jmnubeunijhfkjbfpnfa.supabase.co',
+      wss: 'wss://jmnubeunijhfkjbfpnfa.supabase.co',
+    };
+  }
+}
+
+const SUPABASE_ORIGINS = getSupabaseOrigins();
+
 const BROWSER_CSP = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https: blob:",
+  `img-src 'self' data: blob: ${SUPABASE_ORIGINS.https} https://cdn.razorpay.com`,
   "font-src 'self' data:",
   "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com",
+  `connect-src 'self' ${SUPABASE_ORIGINS.https} ${SUPABASE_ORIGINS.wss} https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com`,
   "object-src 'none'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -59,7 +74,7 @@ function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse
   const isHtmlInvoiceEndpoint = /^\/api\/razorpay\/invoices\/[^/]+\/download$/.test(pathname);
   const csp = pathname.startsWith('/api/') && !isHtmlInvoiceEndpoint ? STRICT_API_CSP : BROWSER_CSP;
   res.headers.set('Content-Security-Policy', csp);
-  if (pathname.startsWith('/api/')) {
+  if (pathname.startsWith('/api/') || pathname === '/login') {
     res.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
   }
   return res;
@@ -278,6 +293,10 @@ export async function middleware(request: NextRequest) {
       },
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+        const serializedCookies = request.cookies.toString();
+        if (serializedCookies) {
+          forwardedHeaders.set('cookie', serializedCookies);
+        }
         supabaseResponse = NextResponse.next({
           request: { headers: forwardedHeaders },
         });

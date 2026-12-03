@@ -208,6 +208,37 @@ export function safeApiError(
   }
 
   const status = opts.status || 500;
+  const pgCode = typeof anyErr?.code === 'string' ? anyErr.code : '';
+  const CLIENT_INPUT_PG_CODES = new Set([
+    '22P02', // invalid_text_representation (e.g. non-numeric string for integer/numeric column or bad UUID)
+    '22003', // numeric_value_out_of_range
+    '22007', // invalid_datetime_format
+    '22008', // datetime_field_overflow
+    '23502', // not_null_violation
+    '23503', // foreign_key_violation
+    '23514', // check_violation
+  ]);
+
+  if (!opts.status && CLIENT_INPUT_PG_CODES.has(pgCode)) {
+    logger.warn({
+      service: opts.service,
+      action: opts.action,
+      correlation_id: correlationId,
+      workspace_id: opts.workspaceId,
+      error_code: 'INVALID_INPUT',
+      pg_code: pgCode,
+    });
+    return NextResponse.json(
+      {
+        success: false,
+        code: 'INVALID_INPUT',
+        error: 'Invalid or out-of-range input value.',
+        correlation_id: correlationId,
+      },
+      { status: 400, headers: { 'x-correlation-id': correlationId } }
+    );
+  }
+
   const safeCode = opts.code || (status === 400 ? 'BAD_REQUEST' : 'INTERNAL_ERROR');
   const publicMessage = opts.fallbackMessage || 'An unexpected error occurred. Please try again.';
 

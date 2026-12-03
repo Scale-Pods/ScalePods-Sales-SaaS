@@ -1,4 +1,10 @@
 /** @type {import('next').NextConfig} */
+const APP_ORIGIN = (
+  process.env.NEXT_PUBLIC_APP_URL || 'https://sales.scalepods.tech'
+)
+  .trim()
+  .replace(/\/+$/, '');
+
 const nextConfig = {
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
@@ -28,11 +34,20 @@ const nextConfig = {
         key: 'Permissions-Policy',
         value: 'camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com")',
       },
+      { key: 'Access-Control-Allow-Origin', value: APP_ORIGIN },
+      { key: 'Vary', value: 'Origin' },
     ];
     return [
       {
         source: '/(.*)',
         headers: securityHeaders,
+      },
+      {
+        source: '/_next/:path*',
+        headers: [
+          { key: 'Access-Control-Allow-Origin', value: APP_ORIGIN },
+          { key: 'Vary', value: 'Origin' },
+        ],
       },
       {
         source: '/api/(.*)',

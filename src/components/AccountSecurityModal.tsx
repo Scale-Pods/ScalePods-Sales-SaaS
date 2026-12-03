@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import DOMPurify from 'isomorphic-dompurify';
 import { ShieldCheck, Smartphone, LogOut, X, CheckCircle2, AlertCircle, Loader2, Trash2, Download, ExternalLink } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 
@@ -253,7 +254,11 @@ export function AccountSecurityModal({
                 <div className="flex items-center gap-4">
                   <div
                     className="bg-white p-2 rounded-lg shrink-0"
-                    dangerouslySetInnerHTML={{ __html: enrollData.qr_code }}
+                    dangerouslySetInnerHTML={{
+                      __html: DOMPurify.sanitize(enrollData.qr_code, {
+                        USE_PROFILES: { svg: true, svgFilters: true },
+                      }),
+                    }}
                   />
                   <div className="space-y-1.5 text-[11px] text-zinc-400 min-w-0">
                     <p className="text-zinc-200 font-medium">1. Scan this QR code in your authenticator app.</p>

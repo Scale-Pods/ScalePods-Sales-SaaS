@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { safeApiError } from '@/lib/security';
+import { z } from 'zod';
+import { readBoundedJson, safeApiError } from '@/lib/security';
 import { getSessionUser } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import {
@@ -15,6 +16,41 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const CampaignPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    status: z.enum(['draft', 'active', 'paused', 'completed', 'archived']).optional(),
+    timezone: z.string().trim().min(1).max(100).optional(),
+    send_days: z.array(z.string().max(20)).max(7).optional(),
+    send_window_start: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
+    send_window_end: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
+    min_delay_seconds: z.number().finite().int().min(0).max(86400).optional(),
+    max_delay_seconds: z.number().finite().int().min(0).max(86400).optional(),
+    max_delay_jitter_seconds: z.number().finite().int().min(0).max(3600).optional(),
+    stop_on_reply: z.boolean().optional(),
+    insert_unsubscribe_header: z.boolean().optional(),
+    include_physical_address: z.boolean().optional(),
+    auto_pause_bounce_rate: z.number().finite().min(0).max(100).optional(),
+    auto_pause_on_high_bounce: z.boolean().optional(),
+    bounce_rate_threshold: z.number().finite().min(0).max(100).optional(),
+    min_sends_before_bounce_check: z.number().finite().int().min(0).max(100000).optional(),
+    pause_reason: z.string().max(300).nullable().optional(),
+    enable_esp_matching: z.boolean().optional(),
+    skip_invalid_leads: z.boolean().optional(),
+    skip_if_in_other_campaign: z.boolean().optional(),
+    track_opens: z.boolean().optional(),
+    track_clicks: z.boolean().optional(),
+    text_only_first_touch: z.boolean().optional(),
+    auto_suppress_crm_statuses: z.array(z.string().max(40)).max(10).optional(),
+    auto_blocklist_on_suppress: z.boolean().optional(),
+    stop_on_auto_reply: z.boolean().optional(),
+    stop_company_on_reply: z.boolean().optional(),
+    account_ids: z.array(z.string().uuid()).max(200).optional(),
+  })
+  .passthrough();
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -28,6 +64,10 @@ export async function GET(
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    if (!UUID_REGEX.test(params.id || '')) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
 
     // Fetch campaign
     const { data: campaign, error: campErr } = await supabase
@@ -85,7 +125,16 @@ export async function PATCH(
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
-    const body = await request.json();
+    if (!UUID_REGEX.test(params.id || '')) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
+
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, {
+      schema: CampaignPatchSchema as any,
+      allowEmpty: true,
+    });
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
 
     const { data: existingCamp, error: existingErr } = await supabase
       .from('campaigns')
@@ -387,6 +436,10 @@ export async function DELETE(
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    if (!UUID_REGEX.test(params.id || '')) {
+      return NextResponse.json({ success: false, error: 'Campaign not found' }, { status: 404 });
+    }
 
     const { data: deletedRows, error: dbErr } = await supabase
       .from('campaigns')
