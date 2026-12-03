@@ -53,14 +53,16 @@ export function Select({
         <SelectPrimitive.Trigger
           className={
             triggerClassName ||
-            `w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/[0.16] text-xs text-zinc-100 whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+            `w-full min-w-0 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/[0.16] text-xs text-zinc-100 whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
               disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
             }`
           }
         >
-          <SelectPrimitive.Value placeholder={placeholder}>
-            <span className="truncate">{selectedOption ? selectedOption.label : placeholder}</span>
-          </SelectPrimitive.Value>
+          <span className="min-w-0 flex-1 text-left truncate">
+            <SelectPrimitive.Value placeholder={placeholder}>
+              {selectedOption ? selectedOption.label : placeholder}
+            </SelectPrimitive.Value>
+          </span>
           <SelectPrimitive.Icon asChild>
             <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
           </SelectPrimitive.Icon>

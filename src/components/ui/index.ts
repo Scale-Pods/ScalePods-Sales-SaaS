@@ -34,3 +34,5 @@ export {
 export { ConfirmDialog } from './ConfirmDialog';
 export type { ConfirmDialogProps } from './ConfirmDialog';
 export { PlanFeatureGateCard } from './PlanFeatureGateCard';
+export { InfoHoverCard } from './InfoHoverCard';
+export type { InfoHoverCardProps } from './InfoHoverCard';

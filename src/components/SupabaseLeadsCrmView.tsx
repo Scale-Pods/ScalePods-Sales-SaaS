@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Checkbox, Select, Popover, PopoverTrigger, PopoverContent, SkeletonBlock } from '@/components/ui';
+import { ContactDrawer } from '@/components/ContactDrawer';
 import { ScalePodsOrbitalLoader, ScalePodsEmptyEmblem } from '@/components/ui/animations';
 import { LeadImportModal } from './LeadImportModal';
 import { ScalePodsTooltip } from '@/components/ui/Tooltip';
@@ -48,6 +49,7 @@ export function SupabaseLeadsCrmView() {
   const [lists, setLists] = useState<any[]>([]);
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeContactLeadId, setActiveContactLeadId] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
   const [espFilter, setEspFilter] = useState('all');
@@ -335,7 +337,7 @@ export function SupabaseLeadsCrmView() {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-tab-enter">
+    <div className="w-full max-w-full min-w-0 grid grid-cols-1 lg:grid-cols-12 gap-5 animate-tab-enter overflow-x-hidden">
       {/* Left Rail: Reusable Lead Lists */}
       <aside className="lg:col-span-3 rounded-xl border border-[#27272A] bg-[#111113] p-4 space-y-4 h-fit">
         <div className="flex items-center justify-between">
@@ -926,12 +928,12 @@ export function SupabaseLeadsCrmView() {
         )}
 
         {/* Table */}
-        <div className="rounded-xl border border-[#27272A] bg-[#111113] overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="w-full max-w-full rounded-xl border border-[#27272A] bg-[#111113] overflow-hidden">
+          <div className="w-full overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#18181B] border-b border-[#27272A] text-zinc-400">
                 <tr>
-                  <th className="px-2.5 py-2.5 w-9">
+                  <th className="px-2.5 py-2.5 w-9 sticky left-0 z-10 bg-[#18181B]">
                     <Checkbox
                       checked={leads.length > 0 && leads.every((l) => selectedIds.includes(l.id))}
                       onCheckedChange={(checked) =>
@@ -939,7 +941,7 @@ export function SupabaseLeadsCrmView() {
                       }
                     />
                   </th>
-                  <th className="px-2.5 py-2.5 font-medium">Email</th>
+                  <th className="px-2.5 py-2.5 font-medium sticky left-9 z-10 bg-[#18181B] border-r border-[#27272A]">Email</th>
                   <th className="px-2.5 py-2.5 font-medium">Name</th>
                   <th className="px-2.5 py-2.5 font-medium">Company</th>
                   <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">ICP / Role</th>
@@ -992,8 +994,15 @@ export function SupabaseLeadsCrmView() {
                   </tr>
                 ) : (
                   visibleLeads.map((lead) => (
-                    <tr key={lead.id} className="hover:bg-[#18181B]/60 transition-colors">
-                      <td className="px-2.5 py-2.5">
+                    <tr
+                      key={lead.id}
+                      onClick={() => setActiveContactLeadId(lead.id)}
+                      className="group hover:bg-[#18181B]/60 cursor-pointer transition-colors"
+                    >
+                      <td
+                        className="px-2.5 py-2.5 w-9 sticky left-0 z-10 bg-[#111113] group-hover:bg-[#18181B]"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Checkbox
                           checked={selectedIds.includes(lead.id)}
                           onCheckedChange={() =>
@@ -1003,7 +1012,7 @@ export function SupabaseLeadsCrmView() {
                           }
                         />
                       </td>
-                      <td className="px-2.5 py-2.5 font-mono text-white max-w-[185px] truncate" title={lead.email}>
+                      <td className="px-2.5 py-2.5 font-mono text-white max-w-[185px] truncate sticky left-9 z-10 bg-[#111113] group-hover:bg-[#18181B] border-r border-[#27272A]" title={lead.email}>
                         {lead.email}
                       </td>
                       <td className="px-2.5 py-2.5 text-zinc-300 max-w-[120px] truncate">
@@ -1104,6 +1113,19 @@ export function SupabaseLeadsCrmView() {
           window.dispatchEvent(
             new CustomEvent('scalepods:data-mutated', {
               detail: { scope: 'leads', source: 'leads_crm_local' },
+            })
+          );
+        }}
+      />
+
+      <ContactDrawer
+        leadId={activeContactLeadId}
+        onClose={() => setActiveContactLeadId(null)}
+        onUpdated={() => {
+          fetchAll();
+          window.dispatchEvent(
+            new CustomEvent('scalepods:data-mutated', {
+              detail: { scope: 'leads', source: 'contact_drawer' },
             })
           );
         }}

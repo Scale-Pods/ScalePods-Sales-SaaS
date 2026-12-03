@@ -1580,8 +1580,8 @@ export function SupabaseUniboxView({
                 </div>
 
                 {/* Right Header Actions: Assignee, CRM Status Select, Notes */}
-                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                  <div className="w-36 hidden sm:block">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0 shrink-0">
+                  <div className="w-36 min-w-0 hidden sm:block">
                     <Select
                       value={threadContext.campaign_lead?.assigned_to_user_id || ''}
                       onValueChange={async (val) => {
@@ -1879,14 +1879,16 @@ export function SupabaseUniboxView({
                           </div>
                         )}
 
-                        {/* Body Render */}
+                        {/* Body Render (contrast-safe light frame for external HTML emails) */}
                         {cleanHtml ? (
-                          <div
-                            className="text-xs text-gray-200 leading-relaxed space-y-2 break-words"
-                            dangerouslySetInnerHTML={{ __html: cleanHtml }}
-                          />
+                          <div className="bg-white text-zinc-900 rounded-lg p-5 shadow-sm overflow-x-auto border border-zinc-200/80">
+                            <div
+                              className="unibox-email-html break-words"
+                              dangerouslySetInnerHTML={{ __html: cleanHtml }}
+                            />
+                          </div>
                         ) : (
-                          <div className="text-xs text-gray-200 whitespace-pre-wrap leading-relaxed break-words font-sans">
+                          <div className="text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed break-words font-sans">
                             {msg.body_text || '(Empty message body)'}
                           </div>
                         )}

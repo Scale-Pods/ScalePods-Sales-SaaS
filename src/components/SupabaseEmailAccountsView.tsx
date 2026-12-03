@@ -35,7 +35,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { Checkbox, Select, ScalePodsTooltip, InfoTooltip, ConfirmDialog, SkeletonBlock } from '@/components/ui';
+import { Checkbox, Select, ScalePodsTooltip, InfoTooltip, InfoHoverCard, ConfirmDialog, SkeletonBlock } from '@/components/ui';
 import { cachedFetchJson } from '@/lib/client-cache';
 import type { WorkspaceRole } from '@/lib/workspace';
 import {
@@ -1139,7 +1139,8 @@ export function SupabaseEmailAccountsView({
                       <Select
                         value={acc.custom_tracking_domain_id || ''}
                         onValueChange={(val) => handleBindTrackingDomain(acc.id, val || null)}
-                        className="w-28"
+                        className="min-w-[156px] max-w-[200px]"
+                        triggerClassName="w-full min-w-[156px] max-w-[200px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/[0.16] text-xs text-zinc-100 whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                         options={[
                           { value: '', label: 'Default (App URL)' },
                           ...trackingDomains.map((d) => ({
@@ -1308,35 +1309,37 @@ export function SupabaseEmailAccountsView({
       {/* ======================================================== */}
       {/* CUSTOM TRACKING DOMAINS (CNAME SETUP) SECTION           */}
       {/* ======================================================== */}
-      <div className="bg-[#111318] border border-[#1e222b] rounded-xl p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#1e222b]">
-          <div>
+      <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
+          <div className="min-w-0">
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Globe className="w-4 h-4 text-blue-500" />
+              <Globe className="w-4 h-4 text-blue-500 shrink-0" />
               <span>Custom Tracking Domains (CNAME)</span>
+              <InfoHoverCard
+                title="DNS CNAME Setup"
+                description="Point your branded tracking subdomain (for example track.yourdomain.com) to the ScalePods proxy in your DNS provider. Keep Cloudflare proxy (orange cloud) disabled until verified."
+                example={[
+                  { label: 'Record Type', value: 'CNAME' },
+                  { label: 'Host', value: 'track' },
+                  { label: 'Target', value: DEFAULT_CNAME_TARGET },
+                ]}
+              />
             </h3>
-            <p className="text-xs text-[#9ca3af] mt-0.5">
-              Improve email deliverability and avoid spam filters by routing open and click tracking through your own branded domain.
+            <p className="text-xs text-zinc-400 mt-0.5 truncate">
+              Route opens and clicks through a branded CNAME subdomain.
             </p>
           </div>
-        </div>
-
-        {/* CNAME Instructions Card */}
-        <div className="p-3.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-xs space-y-2">
-          <div className="text-gray-300 font-medium">How to configure your custom tracking domain:</div>
-          <p className="text-[#9ca3af] text-[11px] leading-relaxed">
-            In your DNS provider (Cloudflare, GoDaddy, Namecheap, AWS Route53), add a <span className="text-white font-mono font-medium">CNAME</span> record pointing your tracking subdomain (e.g., <code className="text-blue-400">track.yourdomain.com</code>) to the Scalepods tracking proxy:
-          </p>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 p-2 rounded bg-[#111318] border border-[#1e222b] font-mono text-xs min-w-0">
-            <span className="text-[#9ca3af]">Type:</span> <span className="text-white">CNAME</span>
-            <span className="text-[#9ca3af]">Target:</span> <span className="text-emerald-400 break-all min-w-0">{DEFAULT_CNAME_TARGET}</span>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] font-mono text-xs min-w-0 shrink-0">
+            <span className="text-zinc-400">CNAME →</span>
+            <span className="text-emerald-400 truncate max-w-[190px]">{DEFAULT_CNAME_TARGET}</span>
             <button
+              type="button"
               onClick={() => {
                 navigator.clipboard.writeText(DEFAULT_CNAME_TARGET);
                 setCopiedCname(true);
                 setTimeout(() => setCopiedCname(false), 2000);
               }}
-              className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1e222b] hover:bg-gray-700 text-gray-200 text-[10px] transition-colors shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-[10px] transition-colors shrink-0"
             >
               {copiedCname ? <ScalePodsCheckDraw size={12} className="text-emerald-400" /> : <Copy className="w-3 h-3" />}
               <span>{copiedCname ? 'Copied' : 'Copy'}</span>

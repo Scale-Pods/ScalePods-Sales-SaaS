@@ -22,7 +22,7 @@ import {
   XCircle,
   Minus,
 } from 'lucide-react';
-import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton, PlanFeatureGateCard } from '@/components/ui';
+import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton, PlanFeatureGateCard, InfoHoverCard } from '@/components/ui';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/client-cache';
 export { PlanFeatureGateCard };
 
@@ -188,16 +188,17 @@ const PLAN_VISUALS: Record<
 };
 
 const INDIAN_STATES = [
-  { code: 'KA', label: 'Karnataka (KA) — 9% CGST + 9% SGST' },
-  { code: 'MH', label: 'Maharashtra (MH) — 18% IGST' },
-  { code: 'DL', label: 'Delhi (DL) — 18% IGST' },
-  { code: 'TN', label: 'Tamil Nadu (TN) — 18% IGST' },
-  { code: 'TS', label: 'Telangana (TS) — 18% IGST' },
-  { code: 'GJ', label: 'Gujarat (GJ) — 18% IGST' },
-  { code: 'UP', label: 'Uttar Pradesh (UP) — 18% IGST' },
-  { code: 'HR', label: 'Haryana (HR) — 18% IGST' },
-  { code: 'WB', label: 'West Bengal (WB) — 18% IGST' },
-  { code: 'OTHER', label: 'Other Indian State — 18% IGST' },
+  { code: 'KA', label: 'Karnataka (KA) • 18% CGST+SGST' },
+  { code: 'MH', label: 'Maharashtra (MH) • 18% IGST' },
+  { code: 'DL', label: 'Delhi (DL) • 18% IGST' },
+  { code: 'TN', label: 'Tamil Nadu (TN) • 18% IGST' },
+  { code: 'TS', label: 'Telangana (TS) • 18% IGST' },
+  { code: 'GJ', label: 'Gujarat (GJ) • 18% IGST' },
+  { code: 'UP', label: 'Uttar Pradesh (UP) • 18% IGST' },
+  { code: 'HR', label: 'Haryana (HR) • 18% IGST' },
+  { code: 'WB', label: 'West Bengal (WB) • 18% IGST' },
+  { code: 'OTHER', label: 'Other Indian State • 18% IGST' },
+  { code: 'EXPORT', label: 'Outside India • 0% Export' },
 ];
 
 function loadRazorpayCheckoutScript(timeoutMs = 10_000): Promise<boolean> {
@@ -856,10 +857,16 @@ export function SupabaseBillingView() {
 
       {/* Billing Interval Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div>
-          <h3 className="text-sm font-semibold text-white">Plans &amp; Upgrades</h3>
-          <p className="text-xs text-zinc-400">
-            Mid-cycle upgrades calculate time + quota proration automatically with zero double-billing.
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-white">Plans &amp; Upgrades</h3>
+            <InfoHoverCard
+              title="Usage-Adjusted Proration"
+              description="Mid-cycle upgrades calculate remaining days and unused send quota automatically, crediting the unused balance toward your next tier with zero double-billing."
+            />
+          </div>
+          <p className="text-xs text-zinc-400 truncate">
+            Mid-cycle upgrades prorate automatically.
           </p>
         </div>
         <div className="inline-flex items-center p-1 rounded-xl bg-[#101013] border border-white/[0.08]">
@@ -1073,15 +1080,24 @@ export function SupabaseBillingView() {
       {/* Payment Method & Autopay Card + Billing Details / GSTIN */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Payment Method & Autopay */}
-        <div className="p-5 rounded-xl bg-[#101013] border border-white/[0.08] space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-blue-400" />
-              <h3 className="text-sm font-semibold text-white">Payment Methods &amp; Autopay</h3>
+        <div className="p-5 rounded-xl bg-[#101013] border border-white/[0.08] space-y-4 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <CreditCard className="w-4 h-4 text-blue-400 shrink-0" />
+              <h3 className="text-sm font-semibold text-white truncate">Payment Methods &amp; Autopay</h3>
+              <InfoHoverCard
+                title="Razorpay Mandate & Security"
+                description="Mandates are verified via constant-time HMAC-SHA256 signatures with app-isolated metadata and zero raw card storage."
+                example={[
+                  { label: 'Step 1', value: 'Auto-Debit' },
+                  { label: 'Step 2', value: '3-Day Smart Retry' },
+                  { label: 'Step 3', value: 'Grace Protection' },
+                ]}
+              />
             </div>
             {hasActivePaidSub && (
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
                   sub?.cancel_at_cycle_end
                     ? 'bg-amber-950/50 text-amber-300 border-amber-500/35'
                     : entitlements?.is_grace_period
@@ -1098,16 +1114,14 @@ export function SupabaseBillingView() {
             )}
           </div>
 
-          <div className="p-3.5 rounded-lg bg-[#0b0b0e] border border-white/[0.06] flex items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-xs font-medium text-white">
+          <div className="p-3.5 rounded-lg bg-[#0b0b0e] border border-white/[0.06] flex items-center justify-between gap-3 min-w-0">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-medium text-white truncate">
                 {sub?.payment_method_label ||
                   (hasActivePaidSub ? 'Razorpay Recurring Mandate' : 'No saved payment method')}
               </div>
-              <div className="text-[11px] text-zinc-400">
-                {hasActivePaidSub
-                  ? 'Default for workspace renewals & automatic billing'
-                  : 'Authorized automatically when subscribing to a paid plan'}
+              <div className="text-[11px] text-zinc-400 truncate">
+                {hasActivePaidSub ? 'Default renewal mandate' : 'Configured on first paid checkout'}
               </div>
             </div>
             {sub?.razorpay_short_url && (
@@ -1115,7 +1129,7 @@ export function SupabaseBillingView() {
                 href={sub.razorpay_short_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3 py-1.5 rounded-lg bg-[#18181c] hover:bg-zinc-800 border border-white/[0.1] text-[11px] text-zinc-200 inline-flex items-center gap-1 shrink-0"
+                className="px-3 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.08] border border-white/[0.1] text-[11px] text-zinc-200 inline-flex items-center gap-1 shrink-0"
               >
                 <span>Manage Autopay</span>
                 <ExternalLink className="w-3 h-3" />
@@ -1123,29 +1137,49 @@ export function SupabaseBillingView() {
             )}
           </div>
 
-          <p className="text-[11px] text-zinc-500 flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>
-              App-isolated Razorpay Checkout • Verified HMAC-SHA256 signatures • Zero raw card storage
+          {/* 3-Step Visual Autopay & Retry Indicator */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium text-zinc-300">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#16161A] border border-white/[0.08]">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Auto-Debit
             </span>
-          </p>
+            <ArrowRight className="w-3 h-3 text-zinc-600 shrink-0" />
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#16161A] border border-white/[0.08]">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
+              3-Day Smart Retry
+            </span>
+            <ArrowRight className="w-3 h-3 text-zinc-600 shrink-0" />
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#16161A] border border-white/[0.08]">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+              Grace Protection
+            </span>
+          </div>
         </div>
 
         {/* Billing Profile & GSTIN */}
         <form
           onSubmit={handleSaveBillingProfile}
-          className="p-5 rounded-xl bg-[#101013] border border-white/[0.08] space-y-3.5"
+          className="p-5 rounded-xl bg-[#101013] border border-white/[0.08] space-y-3.5 min-w-0"
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-blue-400" />
-              <h3 className="text-sm font-semibold text-white">Billing Details &amp; GSTIN</h3>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Receipt className="w-4 h-4 text-blue-400 shrink-0" />
+              <h3 className="text-sm font-semibold text-white truncate">Billing Details &amp; GSTIN</h3>
+              <InfoHoverCard
+                title="Indian GST Tax Split"
+                description="Workspaces billed in Karnataka (KA) carry 9% CGST + 9% SGST. Other Indian states carry 18% IGST, and non-Indian exports carry 0% GST."
+                example={[
+                  { label: 'SAC Code', value: '998314' },
+                  { label: 'Karnataka', value: '9% CGST + 9% SGST' },
+                  { label: 'Inter-State', value: '18% IGST' },
+                ]}
+              />
             </div>
-            <span className="text-[10px] font-mono text-zinc-400">SAC 998314 &middot; 18% GST</span>
+            <span className="text-[10px] font-mono text-zinc-400 tabular-nums shrink-0">SAC 998314 &middot; 18% GST</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <label className="text-[11px] text-zinc-400 block mb-1">Company Legal Name</label>
               <input
                 type="text"
@@ -1153,10 +1187,10 @@ export function SupabaseBillingView() {
                 onChange={(e) => setBillingProfile((p) => ({ ...p, legal_name: e.target.value }))}
                 disabled={!isOwner}
                 placeholder="ScalePods LLP"
-                className="w-full px-3 py-1.5 rounded-lg bg-[#18181c] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="text-[11px] text-zinc-400 block mb-1">Indian GSTIN (Optional)</label>
               <input
                 type="text"
@@ -1167,25 +1201,32 @@ export function SupabaseBillingView() {
                 disabled={!isOwner}
                 placeholder="29ABCDE1234F1Z5"
                 maxLength={15}
-                className="w-full px-3 py-1.5 rounded-lg bg-[#18181c] border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs font-mono text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="text-[11px] text-zinc-400 block mb-1">State / Place of Supply</label>
               <select
-                value={billingProfile.billing_state || 'KA'}
-                onChange={(e) => setBillingProfile((p) => ({ ...p, billing_state: e.target.value }))}
+                value={billingProfile.billing_country !== 'IN' ? 'EXPORT' : (billingProfile.billing_state || 'KA')}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'EXPORT') {
+                    setBillingProfile((p) => ({ ...p, billing_state: 'EXPORT', billing_country: 'US' }));
+                  } else {
+                    setBillingProfile((p) => ({ ...p, billing_state: val, billing_country: 'IN' }));
+                  }
+                }}
                 disabled={!isOwner}
-                className="w-full px-3 py-1.5 rounded-lg bg-[#18181c] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                className="w-full min-w-0 truncate pl-3 pr-8 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
               >
                 {INDIAN_STATES.map((st) => (
-                  <option key={st.code} value={st.code}>
+                  <option key={st.code} value={st.code} className="bg-[#101013]">
                     {st.label}
                   </option>
                 ))}
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="text-[11px] text-zinc-400 block mb-1">Billing Email</label>
               <input
                 type="email"
@@ -1193,7 +1234,7 @@ export function SupabaseBillingView() {
                 onChange={(e) => setBillingProfile((p) => ({ ...p, billing_email: e.target.value }))}
                 disabled={!isOwner}
                 placeholder="finance@company.com"
-                className="w-full px-3 py-1.5 rounded-lg bg-[#18181c] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                className="w-full min-w-0 px-3 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
               />
             </div>
           </div>
@@ -1301,22 +1342,26 @@ export function SupabaseBillingView() {
 
       {/* Bottom Cancel Subscription Card */}
       {isOwner && hasActivePaidSub && (
-        <div className="p-5 rounded-xl bg-[#101013] border border-rose-500/20 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
+        <div className="p-5 rounded-xl bg-[#101013] border border-rose-500/20 flex flex-wrap items-center justify-between gap-4 min-w-0">
+          <div className="space-y-0.5 min-w-0">
             <div className="text-sm font-semibold text-white flex items-center gap-2">
-              <XCircle className="w-4 h-4 text-rose-400" />
+              <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
               <span>
                 {sub?.cancel_at_cycle_end ? 'Subscription Cancellation Scheduled' : 'Cancel Subscription'}
               </span>
+              <InfoHoverCard
+                title="Cancellation Options"
+                description="Choose End of Cycle to retain paid limits until the current billing period expires, or Cancel Immediately to downgrade to Free right away."
+              />
             </div>
-            <p className="text-xs text-zinc-400 max-w-2xl">
+            <p className="text-xs text-zinc-400 truncate tabular-nums">
               {sub?.cancel_at_cycle_end
-                ? `Your Razorpay mandate is scheduled to stop after ${
+                ? `Access remains active until ${
                     sub.current_period_end
                       ? new Date(sub.current_period_end).toLocaleDateString()
-                      : 'the current cycle'
-                  }. You keep paid limits until then, or you can cancel immediately.`
-                : 'Stop recurring Autopay at the end of your current billing cycle (keeping full access until expiry) or terminate immediately.'}
+                      : 'cycle end'
+                  }.`
+                : 'Choose end-of-cycle or immediate cancellation.'}
             </p>
           </div>
           <div className="flex items-center gap-2">

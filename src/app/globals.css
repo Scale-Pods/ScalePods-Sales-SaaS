@@ -411,3 +411,29 @@ textarea:focus-visible,
 ::-webkit-scrollbar-thumb:hover {
   background: #3F3F46;
 }
+
+/* Scoped contrast-safe reset for external HTML emails rendered inside Unibox light reader */
+.unibox-email-html {
+  color: #18181b;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.unibox-email-html a {
+  color: #2563eb !important;
+  text-decoration: underline;
+}
+.unibox-email-html img {
+  max-width: 100%;
+  height: auto;
+}
+.unibox-email-html table {
+  max-width: 100%;
+  border-collapse: collapse;
+}
+.unibox-email-html blockquote {
+  border-left: 2px solid #d4d4d8;
+  padding-left: 12px;
+  margin-left: 0;
+  color: #52525b;
+}

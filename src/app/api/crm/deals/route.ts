@@ -72,8 +72,8 @@ export async function GET(request: NextRequest) {
             .from('leads')
             .select(`
               id, email, first_name, last_name, company, job_title, phone,
-              website, verification_status, esp_type, created_at,
-              campaign_leads ( id, status, crm_status, campaigns ( id, name ) )
+              website, verification_status, esp_type, buyer_role, icp_fit_score, custom_variables, created_at,
+              campaign_leads ( id, status, crm_status, assigned_to_user_id, updated_at, campaigns ( id, name ) )
             `)
             .eq('workspace_id', workspace.id)
             .order('created_at', { ascending: false })
@@ -125,6 +125,8 @@ export async function GET(request: NextRequest) {
           ? primaryCl.campaigns[0]
           : primaryCl.campaigns
         : null;
+      const customVars =
+        l.custom_variables && typeof l.custom_variables === 'object' ? l.custom_variables : {};
       return {
         id: l.id,
         email: l.email,
@@ -134,26 +136,47 @@ export async function GET(request: NextRequest) {
         job_title: l.job_title,
         phone: l.phone,
         location: null,
-        linkedin_url: null,
+        linkedin_url: customVars.linkedin_url || null,
+        tags: Array.isArray(customVars.tags) ? customVars.tags : [],
         website: l.website,
         verification_status: l.verification_status || 'unknown',
         esp_type: l.esp_type || 'other',
+        buyer_role: l.buyer_role || null,
+        icp_fit_score: l.icp_fit_score !== null && l.icp_fit_score !== undefined ? Number(l.icp_fit_score) : null,
+        assigned_to_user_id: primaryCl?.assigned_to_user_id || null,
         campaign_lead_id: primaryCl?.id || null,
         campaign_status: primaryCl?.status || null,
         crm_status: primaryCl?.crm_status || 'lead',
         campaign_name: campRaw?.name || null,
+        created_at: l.created_at,
       };
     });
 
+    const STAGE_WEIGHTS: Record<string, number> = {
+      lead: 0.1,
+      interested: 0.25,
+      meeting_booked: 0.5,
+      meeting_completed: 0.65,
+      proposal_sent: 0.8,
+      won: 1,
+      lost: 0,
+    };
     const openStages = new Set(['lead', 'interested', 'meeting_booked', 'meeting_completed', 'proposal_sent']);
     const openPipelineCents = deals
       .filter((d: any) => openStages.has(d.stage))
       .reduce((sum: number, d: any) => sum + Number(d.value_cents || 0), 0);
+    const weightedForecastCents = deals
+      .filter((d: any) => openStages.has(d.stage) || d.stage === 'won')
+      .reduce((sum: number, d: any) => sum + Math.round(Number(d.value_cents || 0) * (STAGE_WEIGHTS[d.stage] ?? 0.2)), 0);
     const wonValueCents = deals
       .filter((d: any) => d.stage === 'won')
       .reduce((sum: number, d: any) => sum + Number(d.value_cents || 0), 0);
     const closedCount = deals.filter((d: any) => d.stage === 'won' || d.stage === 'lost').length;
     const wonCount = deals.filter((d: any) => d.stage === 'won').length;
+    const nowMs = Date.now();
+    const overdueTasksCount = openTasks.filter(
+      (t: any) => t.due_at && new Date(t.due_at).getTime() < nowMs
+    ).length;
 
     return NextResponse.json({
       success: true,
@@ -164,9 +187,11 @@ export async function GET(request: NextRequest) {
         total_deals: deals.length,
         open_deals: deals.filter((d: any) => openStages.has(d.stage)).length,
         open_pipeline_cents: openPipelineCents,
+        weighted_forecast_cents: weightedForecastCents,
         won_value_cents: wonValueCents,
         win_rate: closedCount > 0 ? Math.round((wonCount / closedCount) * 100) : 0,
         open_tasks: openTasks.length,
+        overdue_tasks: overdueTasksCount,
       },
     });
   } catch (err: any) {

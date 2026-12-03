@@ -4837,30 +4837,43 @@ export function SupabaseCampaignsView({
 
           return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-            <div className="bg-[#111113] border border-[#27272A] rounded-xl w-full max-w-2xl p-5 shadow-2xl space-y-4 animate-modal-enter">
-              <div className="flex items-center justify-between pb-3 border-b border-[#1e222b]">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-amber-400" />
-                  <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
-                    Preview as Lead & Sender (Spintax + Signature)
+            <div className="bg-[#101013] border border-white/[0.12] rounded-2xl w-full max-w-2xl p-5 shadow-2xl space-y-4 animate-modal-enter min-w-0">
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Eye className="w-4 h-4 text-blue-400 shrink-0" />
+                  <h3 className="text-sm font-semibold text-white truncate">
+                    Email Render Preview
                   </h3>
                 </div>
-                <button
-                  onClick={() => setPreviewModalOpen(false)}
-                  className="p-1 rounded text-gray-400 hover:text-white"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewRollCounter((c) => c + 1)}
+                    className="px-2.5 py-1 rounded-lg bg-[#16161A] border border-white/[0.08] hover:border-white/[0.16] text-zinc-200 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Dice5 className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Re-roll Spintax</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewModalOpen(false)}
+                    className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                    aria-label="Close preview"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] text-zinc-400 block">Load data for lead</label>
+                <div className="space-y-1 min-w-0">
+                  <label className="text-[11px] text-zinc-400 block">Preview Lead</label>
                   <Select
                     value={previewLeadId}
                     onValueChange={setPreviewLeadId}
+                    className="w-full"
                     options={[
-                      { value: 'sample', label: 'Sample Lead (Alex Rider @ Acme Global)' },
+                      { value: 'sample', label: 'Alex Rider · Acme Global' },
                       ...campaignLeads.slice(0, 50).map((l) => ({
                         value: l.id,
                         label: `${l.first_name || l.email} (${l.email})`,
@@ -4868,16 +4881,17 @@ export function SupabaseCampaignsView({
                     ]}
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] text-zinc-400 block">Send from</label>
+                <div className="space-y-1 min-w-0">
+                  <label className="text-[11px] text-zinc-400 block">Sending Account</label>
                   <Select
                     value={selectedPreviewSender?.id || ''}
                     onValueChange={setPreviewSenderId}
+                    className="w-full"
                     options={
                       availableAccounts.length > 0
                         ? availableAccounts.map((a) => ({
                             value: a.id,
-                            label: `${a.display_name ? `${a.display_name} ` : ''}<${a.email}>`,
+                            label: `${a.display_name ? `${a.display_name} · ` : ''}${a.email}`,
                           }))
                         : [{ value: '', label: 'No connected accounts' }]
                     }
@@ -4885,47 +4899,46 @@ export function SupabaseCampaignsView({
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-[11px] text-[#9ca3af] flex items-center justify-between">
-                <span>
-                  Sender Identity:{' '}
-                  <strong className="text-white">
-                    {selectedPreviewSender?.sender_first_name || selectedPreviewSender?.display_name || 'Default Sender'}
-                  </strong>
-                  {selectedPreviewSender?.signature_html ? ' (Custom Signature Active)' : ' (No signature set)'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPreviewRollCounter((c) => c + 1)}
-                  className="px-2.5 py-1 rounded bg-[#16191f] border border-[#1e222b] hover:border-gray-600 text-amber-400 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
-                >
-                  <Dice5 className="w-3.5 h-3.5" />
-                  <span>Re-roll Spintax</span>
-                </button>
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-[10px] uppercase font-semibold text-gray-500 tracking-wider">
-                  Resolved Subject:
-                </span>
-                <div className="p-2.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-xs font-medium text-white font-mono">
-                  {renderTemplatePreview(currentVariant.subject, selectedPreviewLead, selectedPreviewSender)}
+              {/* Realistic Email Client Preview Card */}
+              <div className="rounded-xl bg-[#09090B] border border-white/[0.08] overflow-hidden">
+                {/* Envelope Header */}
+                <div className="px-4 py-3 bg-[#16161A]/70 border-b border-white/[0.08] space-y-1.5 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-zinc-500 w-14 shrink-0">From</span>
+                    <span className="text-zinc-200 truncate font-medium">
+                      {selectedPreviewSender
+                        ? `${selectedPreviewSender.sender_first_name || selectedPreviewSender.display_name || 'Sender'} <${selectedPreviewSender.email}>`
+                        : 'Default Sender <outreach@domain.com>'}
+                    </span>
+                    <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] bg-white/[0.05] border border-white/[0.08] text-zinc-400 shrink-0">
+                      {selectedPreviewSender?.signature_html ? 'Signature active' : 'Auto fallback'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-zinc-500 w-14 shrink-0">To</span>
+                    <span className="text-zinc-300 truncate">
+                      {selectedPreviewLead.first_name || 'Alex'} &lt;{selectedPreviewLead.email || 'alex@acme.com'}&gt;
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 min-w-0 pt-1 border-t border-white/[0.06]">
+                    <span className="text-zinc-500 w-14 shrink-0">Subject</span>
+                    <span className="text-white font-semibold truncate">
+                      {renderTemplatePreview(currentVariant.subject, selectedPreviewLead, selectedPreviewSender) || '(No subject)'}
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              <div className="space-y-1">
-                <span className="text-[10px] uppercase font-semibold text-gray-500 tracking-wider">
-                  Resolved Body:
-                </span>
-                <div className="p-3.5 rounded-lg bg-[#0a0b0d] border border-[#1e222b] text-xs text-gray-200 font-mono whitespace-pre-wrap leading-relaxed min-h-[140px]">
+                {/* Proportional Message Body */}
+                <div className="p-5 bg-[#0d0d10] text-[13px] text-zinc-100 font-sans whitespace-pre-wrap leading-relaxed min-h-[160px] max-h-[340px] overflow-y-auto">
                   {renderTemplatePreview(currentVariant.body, selectedPreviewLead, selectedPreviewSender)}
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end pt-1">
                 <button
                   type="button"
                   onClick={() => setPreviewModalOpen(false)}
-                  className="px-4 py-1.5 rounded-lg bg-[#1e222b] text-white text-xs hover:bg-gray-700 transition-colors"
+                  className="px-4 py-1.5 rounded-lg bg-[#16161A] border border-white/[0.08] text-zinc-200 text-xs font-medium hover:bg-white/[0.06] transition-colors"
                 >
                   Close Preview
                 </button>
