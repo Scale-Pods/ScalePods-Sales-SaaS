@@ -102,7 +102,7 @@ export default function TermsOfServicePage() {
         <h2 className="text-base font-semibold text-white">8. Governing Law &amp; Contact</h2>
         <p>
           These Terms are governed by the laws of India, with exclusive jurisdiction vested in the competent courts
-          of Bengaluru, Karnataka. Questions regarding these Terms may be sent to{' '}
+          of Mumbai, Maharashtra, India. Questions regarding these Terms may be sent to{' '}
           <a href="mailto:info@scalepods.tech" className="text-blue-400 hover:text-blue-300 underline">
             info@scalepods.tech
           </a>

@@ -383,7 +383,7 @@ export function renderGstInvoiceHtml(
         <div class="brand">ScalePods LLP</div>
         <div class="muted">
           Tax Invoice &middot; SaaS Subscription Services (SAC: 998314)<br />
-          Bengaluru, Karnataka, India<br />
+          Mumbai, Maharashtra, India<br />
           billing@scalepods.co
         </div>
       </div>

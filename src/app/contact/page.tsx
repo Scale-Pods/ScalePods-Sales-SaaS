@@ -43,10 +43,12 @@ export default function ContactPage() {
         <div className="p-4 rounded-xl bg-[#09090B] border border-white/[0.08] space-y-1.5">
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-400">
             <MapPin className="w-4 h-4 text-blue-400 shrink-0" />
-            <span>Operating Address</span>
+            <span>Registered / Operating Address</span>
           </div>
-          <div className="text-sm font-semibold text-white">Bengaluru, Karnataka</div>
-          <p className="text-xs text-zinc-400">Indiranagar, Bengaluru, Karnataka 560038, India</p>
+          <div className="text-sm font-semibold text-white">Mumbai, Maharashtra, India</div>
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            503-A, 5th Floor, 159/161, Crescent House, Princess Dock, Near Dongri Police Station, Mumbai, Maharashtra 400009, India
+          </p>
         </div>
 
         <div className="p-4 rounded-xl bg-[#09090B] border border-white/[0.08] space-y-1.5">

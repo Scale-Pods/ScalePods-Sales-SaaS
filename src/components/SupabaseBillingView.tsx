@@ -1243,7 +1243,7 @@ export function SupabaseBillingView() {
               value={billingProfile.billing_address}
               onChange={(e) => setBillingProfile((p) => ({ ...p, billing_address: e.target.value }))}
               disabled={!isOwner}
-              placeholder="Indiranagar, Bengaluru, Karnataka 560038"
+              placeholder="Mumbai, Maharashtra 400009"
               className="w-full px-3 py-1.5 rounded-lg bg-[#18181c] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
             />
           </div>
