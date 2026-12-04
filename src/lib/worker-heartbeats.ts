@@ -4,6 +4,12 @@
  */
 
 import { createAdminClient } from './supabase/admin';
+import { recordOpsWorkerHeartbeat } from './ops-telemetry';
+
+function normalizeOpsWorkerName(workerName: string): string {
+  if (workerName === 'reply_sync_worker') return 'reply_sync';
+  return workerName;
+}
 
 export type WorkerStatus = 'running' | 'ok' | 'error';
 
@@ -31,6 +37,12 @@ export async function recordWorkerStart(workerName: string): Promise<void> {
       last_started_at: nowIso,
       status: 'running',
       updated_at: nowIso,
+    });
+
+    await recordOpsWorkerHeartbeat({
+      workerName: normalizeOpsWorkerName(workerName),
+      status: 'running',
+      metadata: { last_started_at: nowIso },
     });
   } catch (err) {
     console.warn(`[heartbeat] failed to record start for ${workerName}:`, err);
@@ -64,6 +76,16 @@ export async function recordWorkerFinish(
       last_seen_at: nowIso,
       updated_at: nowIso,
       metadata: { items_processed: itemsProcessed },
+    });
+
+    await recordOpsWorkerHeartbeat({
+      workerName: normalizeOpsWorkerName(workerName),
+      status: error ? 'error' : 'ok',
+      metadata: {
+        items_processed: itemsProcessed,
+        last_error: error || null,
+        last_finished_at: nowIso,
+      },
     });
   } catch (err) {
     console.warn(`[heartbeat] failed to record finish for ${workerName}:`, err);

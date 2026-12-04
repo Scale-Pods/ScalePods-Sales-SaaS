@@ -42,6 +42,7 @@ import { enforceCampaignAutoSuppression } from './reply-suppression';
 import { classifyUniboxMessage } from './decision-engine';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
 import { logger } from './logger';
+import { recordConnectionEvent, recordJobEvent } from './ops-telemetry';
 
 const GLOBAL_SYNC_LOCK_KEY = '__scalepods_supabase_sync_lock__';
 
@@ -1107,6 +1108,15 @@ export async function runSupabaseReplySync(options?: {
             } catch (imapErr: any) {
               if (classifyTransportError(imapErr) === 'auth_permanent') {
                 const reason = sanitizeTransportError(imapErr);
+                await recordConnectionEvent({
+                  workspaceId: account.workspace_id,
+                  channel: 'email',
+                  provider: account.provider,
+                  accountId: account.id,
+                  eventType: 'imap_auth_failed',
+                  errorCode: String(imapErr?.code || 'IMAP_AUTH_FAILED'),
+                  errorMessage: reason,
+                });
                 await markAccountNeedsReconnect(account.id, reason, account.workspace_id);
                 details.push({
                   accountEmail: account.email,
@@ -1114,6 +1124,15 @@ export async function runSupabaseReplySync(options?: {
                   error: reason,
                 });
               } else {
+                await recordConnectionEvent({
+                  workspaceId: account.workspace_id,
+                  channel: 'email',
+                  provider: account.provider,
+                  accountId: account.id,
+                  eventType: 'imap_connection_failed',
+                  errorCode: String(imapErr?.code || 'IMAP_CONN_ERROR'),
+                  errorMessage: imapErr?.message || 'IMAP connection failed',
+                });
                 console.error(`IMAP connection error for ${account.email}:`, imapErr);
               }
             } finally {
@@ -1205,6 +1224,11 @@ export async function runSupabaseReplySync(options?: {
     );
 
     totalProcessed = repliesFound + bouncesFound;
+    await recordJobEvent({
+      queue: 'reply_sync',
+      state: 'completed',
+      workerId: 'reply_sync',
+    });
     logger.info({
       service: 'reply_sync',
       action: 'sync_pass_complete',

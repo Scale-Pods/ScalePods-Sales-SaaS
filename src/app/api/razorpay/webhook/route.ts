@@ -10,6 +10,7 @@ import { SubscriptionStatus, syncWorkspaceQuotasRow } from '@/lib/billing/quotas
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/billing/invoices';
 import { finalizeReplacedSubscription } from '@/lib/billing/sync';
 import { recordAuditLog } from '@/lib/audit-log';
+import { recordBillingWebhookEvent } from '@/lib/ops-telemetry';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -51,7 +52,24 @@ export async function POST(request: NextRequest) {
   }
 
   const signature = request.headers.get('x-razorpay-signature');
+  const headerEventId = (request.headers.get('x-razorpay-event-id') || '').trim();
+  let parsedForTelemetry: Record<string, any> = {};
+  try {
+    parsedForTelemetry = JSON.parse(rawBody);
+  } catch {
+    parsedForTelemetry = {};
+  }
+
   if (!verifyWebhookSignature(rawBody, signature, webhookSecret)) {
+    await recordBillingWebhookEvent({
+      razorpayEventId: headerEventId || null,
+      rawBody,
+      eventType: String(parsedForTelemetry?.event || 'invalid_signature'),
+      workspaceId: null,
+      rawPayload: parsedForTelemetry,
+      signatureValid: false,
+      errorMessage: 'Invalid webhook signature',
+    });
     return NextResponse.json({ ok: false, error: 'Invalid webhook signature' }, { status: 400 });
   }
 
@@ -59,6 +77,15 @@ export async function POST(request: NextRequest) {
   try {
     event = JSON.parse(rawBody);
   } catch {
+    await recordBillingWebhookEvent({
+      razorpayEventId: headerEventId || null,
+      rawBody,
+      eventType: 'invalid_json',
+      workspaceId: null,
+      rawPayload: { raw_parse_error: true },
+      signatureValid: true,
+      errorMessage: 'Invalid JSON payload',
+    });
     return NextResponse.json({ ok: false, error: 'Invalid JSON payload' }, { status: 400 });
   }
 
@@ -114,18 +141,38 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  const resolvedWorkspaceId: string | null = subRow?.workspace_id || notesWorkspaceId || null;
+
   if (!subRow) {
+    await recordBillingWebhookEvent({
+      razorpayEventId: headerEventId || null,
+      rawBody,
+      eventType,
+      workspaceId: resolvedWorkspaceId,
+      rawPayload: event,
+      signatureValid: true,
+      errorMessage: 'Subscription row not found; ignored',
+    });
     return NextResponse.json({ ok: true, ignored: true });
   }
 
   // Out-of-order webhook guard: ignore stale events older than last applied event
   const lastEventAt = Number(subRow.last_webhook_event_at || 0);
   if (eventCreatedAt > 0 && lastEventAt > 0 && eventCreatedAt < lastEventAt) {
+    await recordBillingWebhookEvent({
+      razorpayEventId: headerEventId || null,
+      rawBody,
+      eventType,
+      workspaceId: subRow.workspace_id,
+      rawPayload: event,
+      signatureValid: true,
+      errorMessage: 'Stale out-of-order webhook ignored',
+    });
     return NextResponse.json({ ok: true, stale: true });
   }
 
   // Strict webhook idempotency via x-razorpay-event-id
-  const eventId = (request.headers.get('x-razorpay-event-id') || '').trim();
+  const eventId = headerEventId;
   if (eventId) {
     const { data: insertedEvent, error: dedupErr } = await admin
       .from('razorpay_webhook_events')
@@ -141,9 +188,27 @@ export async function POST(request: NextRequest) {
 
     if (dedupErr) {
       console.error('[razorpay/webhook] Dedup insert error:', dedupErr);
+      await recordBillingWebhookEvent({
+        razorpayEventId: eventId,
+        rawBody,
+        eventType,
+        workspaceId: subRow.workspace_id,
+        rawPayload: event,
+        signatureValid: true,
+        errorMessage: dedupErr.message || 'Webhook dedup insert error',
+      });
       return NextResponse.json({ ok: false, error: 'Webhook processing error' }, { status: 500 });
     }
     if (!insertedEvent || insertedEvent.length === 0) {
+      await recordBillingWebhookEvent({
+        razorpayEventId: eventId,
+        rawBody,
+        eventType,
+        workspaceId: subRow.workspace_id,
+        rawPayload: event,
+        signatureValid: true,
+        errorMessage: null,
+      });
       return NextResponse.json({ ok: true, duplicate: true });
     }
   }
@@ -289,6 +354,17 @@ export async function POST(request: NextRequest) {
         eventCreatedAt > 0 ? new Date(eventCreatedAt * 1000).toISOString() : nowIso,
     });
   }
+
+  await recordBillingWebhookEvent({
+    razorpayEventId: eventId || null,
+    rawBody,
+    eventType,
+    workspaceId: subRow.workspace_id,
+    rawPayload: event,
+    signatureValid: true,
+    processedAt: nowIso,
+    errorMessage: lastError || null,
+  });
 
   await recordAuditLog({
     workspaceId: subRow.workspace_id,

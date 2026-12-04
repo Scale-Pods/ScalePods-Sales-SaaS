@@ -5,6 +5,7 @@ import { runDispatchPass } from '@/lib/supabase-dispatch';
 import { runSupabaseReplySync } from '@/lib/supabase-reply-sync';
 import { runStoragePruning } from '@/lib/data-pruning';
 import { logger } from '@/lib/logger';
+import { recordJobEvent, recordOpsWorkerHeartbeat } from '@/lib/ops-telemetry';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -99,6 +100,18 @@ async function handleCronTick(request: NextRequest) {
       action: 'tick_started',
       correlation_id: correlationId,
     });
+    await recordOpsWorkerHeartbeat({
+      workerName: 'cron_tick',
+      status: 'running',
+      metadata: { correlation_id: correlationId },
+    });
+    await recordJobEvent({
+      queue: 'cron_tick',
+      jobId: correlationId,
+      state: 'started',
+      workerId: 'cron_tick',
+      correlationId,
+    });
 
     let syncResult: any = null;
     let dispatchResult: any = null;
@@ -164,6 +177,26 @@ async function handleCronTick(request: NextRequest) {
     }
 
     const durationMs = Date.now() - startedAt;
+    const hasSubError = Boolean(syncResult?.error || dispatchResult?.error);
+    await recordOpsWorkerHeartbeat({
+      workerName: 'cron_tick',
+      status: hasSubError ? 'error' : 'ok',
+      metadata: {
+        correlation_id: correlationId,
+        duration_ms: durationMs,
+        sent: dispatchResult?.sent ?? 0,
+        skipped: dispatchResult?.skipped ?? 0,
+        failed: dispatchResult?.failed ?? 0,
+      },
+    });
+    await recordJobEvent({
+      queue: 'cron_tick',
+      jobId: correlationId,
+      state: hasSubError ? 'completed_with_errors' : 'completed',
+      workerId: 'cron_tick',
+      errorMessage: syncResult?.error || dispatchResult?.error || null,
+      correlationId,
+    });
     logger.info({
       service: 'cron_tick',
       action: 'tick_completed',

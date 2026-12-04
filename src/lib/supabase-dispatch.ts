@@ -49,6 +49,7 @@ import {
   resolveTouchTrackingFlags,
 } from './esp-matcher';
 import { logger } from './logger';
+import { extractProviderCode, recordJobEvent, recordSendAttempt } from './ops-telemetry';
 
 // Global dispatch mutex on globalThis to prevent overlapping background execution
 const GLOBAL_DISPATCH_LOCK_KEY = '__scalepods_supabase_dispatch_lock__';
@@ -298,6 +299,7 @@ export async function runDispatchPass(
   targetWorkspaceId?: string,
   options?: RunDispatchPassOptions
 ): Promise<DispatchPassResult> {
+  const correlationId = options?.correlationId || crypto.randomUUID();
   const now = options?.nowOverride ? new Date(options.nowOverride) : new Date();
   const nowTs = now.getTime();
   const nowIso = now.toISOString();
@@ -1021,6 +1023,8 @@ export async function runDispatchPass(
 
         // Build account adapter and dispatch email
         const internalAccount = buildInternalAccountRecord(selectedAccount);
+        const sendAttemptStartedAt = Date.now();
+        const scheduledAtIso: string | null = claimedLead.next_send_at || null;
 
         try {
           let messageId: string | null = null;
@@ -1254,6 +1258,26 @@ export async function runDispatchPass(
 
           result.sent++;
           await incrementMonthlySends(campaign.workspace_id, 1);
+          await recordSendAttempt({
+            workspaceId: campaign.workspace_id,
+            campaignId: campaign.id,
+            inboxId: selectedAccount.id,
+            messageId,
+            status: 'sent',
+            providerCode: '250 OK',
+            latencyMs: Date.now() - sendAttemptStartedAt,
+            scheduledAt: scheduledAtIso,
+            sentAt: sendTimestamp,
+            correlationId,
+          });
+          await recordJobEvent({
+            workspaceId: campaign.workspace_id,
+            queue: 'dispatch_worker',
+            jobId: claimedLead.id,
+            state: 'sent',
+            workerId: 'dispatch_worker',
+            correlationId,
+          });
           logger.info({
             service: 'dispatch',
             action: 'email_sent',
@@ -1270,7 +1294,9 @@ export async function runDispatchPass(
             messageId,
           });
         } catch (sendErr: any) {
+          const sendLatencyMs = Date.now() - sendAttemptStartedAt;
           const cleanErrMsg = sanitizeTransportError(sendErr);
+          const providerCode = extractProviderCode(sendErr);
           const category = classifyTransportError(sendErr);
           console.error(`Failed to send email to ${leadEmail} [${category}]:`, cleanErrMsg);
 
@@ -1279,6 +1305,26 @@ export async function runDispatchPass(
               sendErr instanceof GoogleReconnectRequiredError
                 ? sanitizeTransportError(sendErr.message)
                 : cleanErrMsg || 'Mailbox authentication failed or revoked. Please reconnect mailbox.';
+            await recordSendAttempt({
+              workspaceId: campaign.workspace_id,
+              campaignId: campaign.id,
+              inboxId: selectedAccount.id,
+              status: 'auth_failed',
+              providerCode: providerCode || '401/535',
+              errorMessage: reason,
+              latencyMs: sendLatencyMs,
+              scheduledAt: scheduledAtIso,
+              correlationId,
+            });
+            await recordJobEvent({
+              workspaceId: campaign.workspace_id,
+              queue: 'dispatch_worker',
+              jobId: claimedLead.id,
+              state: 'deferred_auth_failed',
+              workerId: 'dispatch_worker',
+              errorMessage: reason,
+              correlationId,
+            });
             await markAccountNeedsReconnect(selectedAccount.id, reason, campaign.workspace_id);
             selectedAccount.is_active = false;
             selectedAccount.connection_status = 'needs_reconnect';
@@ -1360,6 +1406,27 @@ export async function runDispatchPass(
                 })
                 .eq('id', claimedLead.id);
 
+              await recordSendAttempt({
+                workspaceId: campaign.workspace_id,
+                campaignId: campaign.id,
+                inboxId: selectedAccount.id,
+                status: 'transient_deferred',
+                providerCode: providerCode || String(sendErr?.code || sendErr?.status || 'TRANSIENT'),
+                errorMessage: cleanErrMsg,
+                latencyMs: sendLatencyMs,
+                scheduledAt: scheduledAtIso,
+                correlationId,
+              });
+              await recordJobEvent({
+                workspaceId: campaign.workspace_id,
+                queue: 'dispatch_worker',
+                jobId: claimedLead.id,
+                state: 'requeued',
+                workerId: 'dispatch_worker',
+                errorMessage: cleanErrMsg,
+                correlationId,
+              });
+
               result.skipped++;
               result.details.push({
                 campaignId: campaign.id,
@@ -1385,6 +1452,27 @@ export async function runDispatchPass(
               })
               .eq('id', claimedLead.id);
 
+            await recordSendAttempt({
+              workspaceId: campaign.workspace_id,
+              campaignId: campaign.id,
+              inboxId: selectedAccount.id,
+              status: 'failed',
+              providerCode: providerCode || String(sendErr?.code || sendErr?.status || 'MAX_RETRIES'),
+              errorMessage: cleanErrMsg,
+              latencyMs: sendLatencyMs,
+              scheduledAt: scheduledAtIso,
+              correlationId,
+            });
+            await recordJobEvent({
+              workspaceId: campaign.workspace_id,
+              queue: 'dispatch_worker',
+              jobId: claimedLead.id,
+              state: 'failed',
+              workerId: 'dispatch_worker',
+              errorMessage: `Max retries exhausted: ${cleanErrMsg}`,
+              correlationId,
+            });
+
             result.failed++;
             result.details.push({
               campaignId: campaign.id,
@@ -1397,6 +1485,26 @@ export async function runDispatchPass(
           }
 
           if (category === 'hard_bounce_5xx') {
+            await recordSendAttempt({
+              workspaceId: campaign.workspace_id,
+              campaignId: campaign.id,
+              inboxId: selectedAccount.id,
+              status: 'bounced',
+              providerCode: providerCode || '550 5.1.1',
+              errorMessage: cleanErrMsg,
+              latencyMs: sendLatencyMs,
+              scheduledAt: scheduledAtIso,
+              correlationId,
+            });
+            await recordJobEvent({
+              workspaceId: campaign.workspace_id,
+              queue: 'dispatch_worker',
+              jobId: claimedLead.id,
+              state: 'bounced',
+              workerId: 'dispatch_worker',
+              errorMessage: cleanErrMsg,
+              correlationId,
+            });
             const hbRes = await recordHardBounceAndEnforceKillSwitch({
               workspaceId: campaign.workspace_id,
               campaignId: campaign.id,
@@ -1433,6 +1541,27 @@ export async function runDispatchPass(
               updated_at: nowIso,
             })
             .eq('id', claimedLead.id);
+
+          await recordSendAttempt({
+            workspaceId: campaign.workspace_id,
+            campaignId: campaign.id,
+            inboxId: selectedAccount.id,
+            status: 'failed',
+            providerCode: providerCode || '550',
+            errorMessage: cleanErrMsg || 'Email delivery transport failed',
+            latencyMs: sendLatencyMs,
+            scheduledAt: scheduledAtIso,
+            correlationId,
+          });
+          await recordJobEvent({
+            workspaceId: campaign.workspace_id,
+            queue: 'dispatch_worker',
+            jobId: claimedLead.id,
+            state: 'failed',
+            workerId: 'dispatch_worker',
+            errorMessage: cleanErrMsg || 'Email delivery transport failed',
+            correlationId,
+          });
 
           result.failed++;
           result.details.push({

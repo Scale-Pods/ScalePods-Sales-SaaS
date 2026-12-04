@@ -69,25 +69,36 @@ export async function getWorkspaceQuota(workspaceId: string): Promise<WorkspaceQ
 
   const now = new Date();
 
-  // Auto-initialize if missing
+  // Auto-initialize if missing (idempotent upsert prevents concurrent initialization races)
   if (!data) {
     const nextReset = getNextMonthResetIso();
-    const { data: created, error: insertErr } = await admin
+    const { error: upsertErr } = await admin
       .from('workspace_quotas')
-      .insert({
-        workspace_id: workspaceId,
-        plan_tier: 'free',
-        max_email_accounts: 5,
-        max_active_leads: 1000,
-        max_monthly_sends: 5000,
-        monthly_sends_used: 0,
-        cycle_resets_at: nextReset,
-      })
+      .upsert(
+        {
+          workspace_id: workspaceId,
+          plan_tier: 'free',
+          max_email_accounts: 5,
+          max_active_leads: 1000,
+          max_monthly_sends: 5000,
+          monthly_sends_used: 0,
+          cycle_resets_at: nextReset,
+        },
+        { onConflict: 'workspace_id', ignoreDuplicates: true }
+      );
+
+    if (upsertErr) {
+      throw new Error(`Failed to initialize workspace quota: ${upsertErr.message}`);
+    }
+
+    const { data: created, error: refetchErr } = await admin
+      .from('workspace_quotas')
       .select('*')
+      .eq('workspace_id', workspaceId)
       .single();
 
-    if (insertErr) {
-      throw new Error(`Failed to initialize workspace quota: ${insertErr.message}`);
+    if (refetchErr || !created) {
+      throw new Error(`Failed to load initialized workspace quota: ${refetchErr?.message || 'Not found'}`);
     }
     return created;
   }

@@ -117,6 +117,10 @@ export async function GET(request: NextRequest) {
       keyVersion
     );
 
+    const scopeList = typeof tokens.scope === 'string' && tokens.scope.trim()
+      ? tokens.scope.trim().split(/\s+/).filter(Boolean)
+      : null;
+
     const tokenExpiresAt = tokens.expiry_date
       ? new Date(tokens.expiry_date).toISOString()
       : new Date(Date.now() + 3500 * 1000).toISOString();
@@ -135,6 +139,7 @@ export async function GET(request: NextRequest) {
           credentials_encrypted: encryptedVault,
           key_version: keyVersion,
           token_expires_at: tokenExpiresAt,
+          ...(scopeList ? { oauth_scopes: scopeList } : {}),
           connection_status: 'connected',
           status: 'connected',
           is_active: true,

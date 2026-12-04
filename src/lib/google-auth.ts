@@ -15,6 +15,7 @@ import {
 import { getOAuth2Client } from './google';
 import { recordAuditLog } from './audit-log';
 import { classifyTransportError, sanitizeTransportError } from './transport-resilience';
+import { recordConnectionEvent } from './ops-telemetry';
 
 export class GoogleReconnectRequiredError extends Error {
   public readonly accountId: string;
@@ -138,6 +139,15 @@ export async function markAccountNeedsReconnect(
           pause_reason: cleanReason,
         },
       });
+      await recordConnectionEvent({
+        workspaceId: wsId,
+        channel: 'email',
+        provider: null,
+        accountId,
+        eventType: 'needs_reconnect',
+        errorCode: 'NEEDS_RECONNECT',
+        errorMessage: cleanReason,
+      });
     }
   } catch (dbErr) {
     console.error(`[google-auth] failed to mark account ${accountId} needs_reconnect:`, dbErr);
@@ -235,6 +245,13 @@ export async function ensureFreshGoogleAccessToken(
     }
 
     const nextKeyVersion = getCurrentKeyVersion();
+    const scopeStr = typeof (creds.scope || vault.scope) === 'string' ? (creds.scope || vault.scope) : '';
+    const scopeList = scopeStr
+      ? scopeStr
+          .split(/\s+/)
+          .map((s: string) => s.trim())
+          .filter(Boolean)
+      : null;
     const updatedVault = {
       ...vault,
       access_token: newAccessToken,
@@ -251,6 +268,7 @@ export async function ensureFreshGoogleAccessToken(
         credentials_encrypted: encryptedVault,
         key_version: nextKeyVersion,
         token_expires_at: new Date(newExpiryDate).toISOString(),
+        ...(scopeList ? { oauth_scopes: scopeList } : {}),
         connection_status: 'connected',
         status: 'connected',
         pause_reason: null,
@@ -269,8 +287,30 @@ export async function ensureFreshGoogleAccessToken(
     if (isInvalidGrantError(refreshErr)) {
       const reason =
         'Google OAuth authorization revoked or expired (invalid_grant). Click Reconnect to re-authorize.';
+      if (accountRow.workspace_id) {
+        await recordConnectionEvent({
+          workspaceId: accountRow.workspace_id,
+          channel: 'email',
+          provider: accountRow.provider || 'google_oauth',
+          accountId: accountRow.id,
+          eventType: 'auth_revoked',
+          errorCode: 'invalid_grant',
+          errorMessage: reason,
+        });
+      }
       await markAccountNeedsReconnect(accountRow.id, reason, accountRow.workspace_id);
       throw new GoogleReconnectRequiredError(accountRow.id, reason);
+    }
+    if (accountRow.workspace_id) {
+      await recordConnectionEvent({
+        workspaceId: accountRow.workspace_id,
+        channel: 'email',
+        provider: accountRow.provider || 'google_oauth',
+        accountId: accountRow.id,
+        eventType: 'token_refresh_failed',
+        errorCode: String(refreshErr?.code || refreshErr?.status || 'REFRESH_FAILED'),
+        errorMessage: refreshErr?.message || 'Google OAuth token refresh failed',
+      });
     }
     throw refreshErr;
   }

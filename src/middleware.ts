@@ -74,8 +74,15 @@ function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse
   const isHtmlInvoiceEndpoint = /^\/api\/razorpay\/invoices\/[^/]+\/download$/.test(pathname);
   const csp = pathname.startsWith('/api/') && !isHtmlInvoiceEndpoint ? STRICT_API_CSP : BROWSER_CSP;
   res.headers.set('Content-Security-Policy', csp);
-  if (pathname.startsWith('/api/') || pathname === '/login') {
+  const isAdminRoute =
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname.startsWith('/api/admin/');
+  if (pathname.startsWith('/api/') || pathname === '/login' || isAdminRoute) {
     res.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
+  }
+  if (isAdminRoute) {
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
   return res;
 }
@@ -161,7 +168,7 @@ export async function middleware(request: NextRequest) {
     pathname === '/api/sync/replies';
 
   if (
-    pathname.startsWith('/api/') &&
+    (pathname.startsWith('/api/') || pathname === '/admin' || pathname.startsWith('/admin/')) &&
     ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) &&
     !isCsrfExemptApi
   ) {

@@ -7,6 +7,7 @@ import { classifyDomainMx } from '@/lib/deliverability';
 import { checkCanAddEmailAccount } from '@/lib/quotas';
 import { resolveProviderConnectionConfig } from '@/lib/email-connect-helpers';
 import {readBoundedJson, safeApiError } from '@/lib/security';
+import { recordConnectionEvent } from '@/lib/ops-telemetry';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +55,15 @@ export async function POST(request: NextRequest) {
     });
 
     if (!smtpCheck.valid) {
+      await recordConnectionEvent({
+        workspaceId: workspace.id,
+        channel: 'email',
+        provider: config.provider,
+        accountId: existingAcc?.id || null,
+        eventType: 'smtp_handshake_failed',
+        errorCode: 'SMTP_AUTH_FAILED',
+        errorMessage: smtpCheck.error || 'SMTP handshake failed',
+      });
       return NextResponse.json(
         {
           success: false,
@@ -78,6 +88,15 @@ export async function POST(request: NextRequest) {
       });
 
       if (!imapCheck.valid) {
+        await recordConnectionEvent({
+          workspaceId: workspace.id,
+          channel: 'email',
+          provider: config.provider,
+          accountId: existingAcc?.id || null,
+          eventType: 'imap_handshake_failed',
+          errorCode: 'IMAP_AUTH_FAILED',
+          errorMessage: imapCheck.error || 'IMAP handshake failed',
+        });
         return NextResponse.json(
           {
             success: false,
