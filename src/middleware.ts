@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { sanitizeLocalRedirectPath } from '@/lib/url-safety';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 
@@ -382,11 +383,14 @@ export async function middleware(request: NextRequest) {
     return applySecurityHeaders(NextResponse.redirect(url), pathname);
   }
 
-  // If user is authenticated and visits /login, redirect to dashboard
+  // If user is authenticated and visits /login, honor safe local returnTo (e.g. /admin)
   if (user && pathname === '/login') {
-    const url = request.nextUrl.clone();
-    url.pathname = '/';
-    return applySecurityHeaders(NextResponse.redirect(url), pathname);
+    const safeTarget = sanitizeLocalRedirectPath(
+      request.nextUrl.searchParams.get('returnTo'),
+      '/'
+    );
+    const redirectUrl = new URL(safeTarget, request.nextUrl.origin);
+    return applySecurityHeaders(NextResponse.redirect(redirectUrl), pathname);
   }
 
   // Forward short-lived HMAC-verified user identity on API routes so getSessionUser avoids duplicate GoTrue WAN hops
