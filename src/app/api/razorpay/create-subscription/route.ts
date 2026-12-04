@@ -130,22 +130,31 @@ export async function POST(request: NextRequest) {
 
     const razorpay = getRazorpayClient();
 
-    let customerId = existingSub?.razorpay_customer_id || null;
+    const createCustomerForActiveMode = async (): Promise<string | null> => {
+      try {
+        const customer = await razorpay.customers.create({
+          name:
+            String(user.user_metadata?.full_name || workspace.name || 'ScalePods User').slice(0, 50),
+          email: user.email || `${workspace.id}@scalepods.local`,
+          fail_existing: 0,
+          notes: {
+            app: 'sales_saas',
+            workspace_id: workspace.id,
+          },
+        } as any);
+        return customer.id || null;
+      } catch (custErr: any) {
+        console.warn('[razorpay/create-subscription] Customer create fallback:', custErr?.error?.description || custErr?.message);
+        return null;
+      }
+    };
+
+    let customerId: string | null = existingSub?.razorpay_customer_id || null;
     if (!customerId) {
-      const customer = await razorpay.customers.create({
-        name:
-          String(user.user_metadata?.full_name || workspace.name || 'ScalePods User').slice(0, 50),
-        email: user.email || `${workspace.id}@scalepods.local`,
-        fail_existing: 0,
-        notes: {
-          app: 'sales_saas',
-          workspace_id: workspace.id,
-        },
-      } as any);
-      customerId = customer.id;
+      customerId = await createCustomerForActiveMode();
     }
 
-    const subscription: any = await razorpay.subscriptions.create({
+    const buildSubscriptionPayload = (custId: string | null) => ({
       plan_id: planId,
       total_count: 120,
       customer_notify: 1,
@@ -160,8 +169,22 @@ export async function POST(request: NextRequest) {
             }
           : {}),
       },
-      ...(customerId ? { customer_id: customerId } : {}),
-    } as any);
+      ...(custId ? { customer_id: custId } : {}),
+    });
+
+    let subscription: any;
+    try {
+      subscription = await razorpay.subscriptions.create(buildSubscriptionPayload(customerId) as any);
+    } catch (subErr: any) {
+      const desc = String(subErr?.error?.description || subErr?.message || '');
+      // If a Test-mode customer_id was stored prior to Live-mode switch, recreate customer in active mode and retry once
+      if (customerId && /does not exist|customer/i.test(desc)) {
+        customerId = await createCustomerForActiveMode();
+        subscription = await razorpay.subscriptions.create(buildSubscriptionPayload(customerId) as any);
+      } else {
+        throw subErr;
+      }
+    }
 
     // Only write 'created' directly when not preserving an active lower-tier subscription during checkout
     if (!isUpgradeReplacement) {
@@ -221,7 +244,48 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);
     if (wsErr) return wsErr;
-    console.error('[razorpay/create-subscription] Error:', err);
+
+    const rzpDesc = String(err?.error?.description || err?.message || '').trim();
+    const rzpCode = String(err?.error?.code || '').trim();
+    console.error('[razorpay/create-subscription] Error:', {
+      statusCode: err?.statusCode,
+      code: rzpCode,
+      description: rzpDesc,
+    });
+
+    if (/Missing Razorpay plan ID/i.test(rzpDesc) || /Missing RAZORPAY_KEY/i.test(rzpDesc)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'RAZORPAY_CONFIG_MISSING',
+          error: 'Razorpay plan or API key environment variables are not configured for this tier.',
+        },
+        { status: 500 }
+      );
+    }
+
+    if (err?.statusCode === 401 || /authentication/i.test(rzpDesc)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'RAZORPAY_AUTH_FAILED',
+          error: 'Razorpay authentication failed. Verify RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET match Live/Test mode.',
+        },
+        { status: 502 }
+      );
+    }
+
+    if (err?.statusCode === 400 && /does not exist|plan/i.test(rzpDesc)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'RAZORPAY_PLAN_MISMATCH',
+          error: 'Selected Razorpay Plan ID was not found in the active Live/Test mode. Ensure RAZORPAY_PLAN_* env vars match your RAZORPAY_KEY_ID mode.',
+        },
+        { status: 400 }
+      );
+    }
+
     return NextResponse.json(
       { success: false, error: 'Unable to initiate subscription checkout. Please try again.' },
       { status: 500 }

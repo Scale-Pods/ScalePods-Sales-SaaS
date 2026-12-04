@@ -553,7 +553,10 @@ function DashboardContent() {
   const handleSignOut = async () => {
     try {
       const supabase = createClient();
-      await supabase.auth.signOut();
+      await Promise.all([
+        supabase.auth.signOut().catch(() => {}),
+        fetch('/api/auth/logout', { method: 'POST' }).catch(() => {}),
+      ]);
       window.location.href = '/login';
     } catch (err) {
       console.error('Sign out error:', err);
