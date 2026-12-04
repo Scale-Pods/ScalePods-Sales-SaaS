@@ -1530,6 +1530,28 @@ export function SupabaseBillingView() {
           </div>
         </div>
       )}
+
+      {/* Compact Legal & Compliance Footer */}
+      <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
+        <span>ScalePods AI Infrastructure · Razorpay Recurring Billing</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-300 transition-colors">
+            Terms
+          </a>
+          <span className="text-zinc-700">·</span>
+          <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-300 transition-colors">
+            Privacy
+          </a>
+          <span className="text-zinc-700">·</span>
+          <a href="/refund-policy" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-300 transition-colors">
+            Refund Policy
+          </a>
+          <span className="text-zinc-700">·</span>
+          <a href="/contact" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-300 transition-colors">
+            Contact
+          </a>
+        </div>
+      </div>
     </div>
   );
 }

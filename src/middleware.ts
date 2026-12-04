@@ -210,6 +210,10 @@ export async function middleware(request: NextRequest) {
     pathname === '/login' ||
     pathname === '/auth/callback' ||
     pathname.startsWith('/auth/callback/') ||
+    pathname === '/terms' ||
+    pathname === '/privacy' ||
+    pathname === '/refund-policy' ||
+    pathname === '/contact' ||
     pathname === '/security' ||
     pathname === '/privacy-center' ||
     pathname === '/help' ||
@@ -235,6 +239,10 @@ export async function middleware(request: NextRequest) {
   // tracking, unsubscribe, and static/public paths so non-Supabase tokens (e.g. CRON_SECRET)
   // never trigger 403 Token is malformed warnings in Supabase Auth logs.
   const isAuthBypassPublic =
+    pathname === '/terms' ||
+    pathname === '/privacy' ||
+    pathname === '/refund-policy' ||
+    pathname === '/contact' ||
     pathname === '/security' ||
     pathname === '/privacy-center' ||
     pathname === '/help' ||

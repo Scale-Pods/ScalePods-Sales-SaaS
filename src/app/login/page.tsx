@@ -314,17 +314,26 @@ export default function LoginPage() {
             </form>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 px-1">
-            <span>Host-isolated sessions</span>
-            <div className="flex items-center gap-3">
-              <Link href="/security" className="text-zinc-400 hover:text-white transition-colors">
-                Security
-              </Link>
-              <span className="text-zinc-700">·</span>
-              <Link href="/privacy-center" className="text-zinc-400 hover:text-white transition-colors">
-                Privacy Center
-              </Link>
-            </div>
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] text-zinc-500 px-1">
+            <Link href="/terms" className="text-zinc-400 hover:text-white transition-colors">
+              Terms
+            </Link>
+            <span className="text-zinc-700">·</span>
+            <Link href="/privacy" className="text-zinc-400 hover:text-white transition-colors">
+              Privacy
+            </Link>
+            <span className="text-zinc-700">·</span>
+            <Link href="/refund-policy" className="text-zinc-400 hover:text-white transition-colors">
+              Refund Policy
+            </Link>
+            <span className="text-zinc-700">·</span>
+            <Link href="/contact" className="text-zinc-400 hover:text-white transition-colors">
+              Contact
+            </Link>
+            <span className="text-zinc-700">·</span>
+            <Link href="/security" className="text-zinc-400 hover:text-white transition-colors">
+              Security
+            </Link>
           </div>
         </div>
       </div>
