@@ -70,6 +70,15 @@ export function AccountSecurityModal({
       setLoading(true);
       setStatusMsg(null);
       const supabase = createClient();
+      const { data: existing } = await supabase.auth.mfa.listFactors();
+      const unverifiedTotp = (existing?.all || []).filter(
+        (f: any) => f.factor_type === 'totp' && f.status === 'unverified'
+      );
+      for (const stale of unverifiedTotp) {
+        try {
+          await supabase.auth.mfa.unenroll({ factorId: stale.id });
+        } catch {}
+      }
       const { data, error } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
         friendlyName: 'ScalePods Authenticator',
@@ -252,14 +261,24 @@ export function AccountSecurityModal({
             ) : enrollData ? (
               <form onSubmit={handleVerifyEnroll} className="space-y-3 pt-2 border-t border-[#27272A]">
                 <div className="flex items-center gap-4">
-                  <div
-                    className="bg-white p-2 rounded-lg shrink-0"
-                    dangerouslySetInnerHTML={{
-                      __html: DOMPurify.sanitize(enrollData.qr_code, {
-                        USE_PROFILES: { svg: true, svgFilters: true },
-                      }),
-                    }}
-                  />
+                  {enrollData.qr_code.startsWith('data:image/') ? (
+                    <div className="bg-white p-2 rounded-lg shrink-0 w-36 h-36 flex items-center justify-center">
+                      <img
+                        src={enrollData.qr_code}
+                        alt="Authenticator QR Code"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className="bg-white p-2 rounded-lg shrink-0"
+                      dangerouslySetInnerHTML={{
+                        __html: DOMPurify.sanitize(enrollData.qr_code, {
+                          USE_PROFILES: { svg: true, svgFilters: true },
+                        }),
+                      }}
+                    />
+                  )}
                   <div className="space-y-1.5 text-[11px] text-zinc-400 min-w-0">
                     <p className="text-zinc-200 font-medium">1. Scan this QR code in your authenticator app.</p>
                     <p>Or enter secret manually:</p>

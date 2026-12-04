@@ -50,6 +50,15 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
       setSubmitting(true);
       setErrMsg(null);
       const supabase = createClient();
+      const { data: existing } = await supabase.auth.mfa.listFactors();
+      const unverifiedTotp = (existing?.all || []).filter(
+        (f: any) => f.factor_type === 'totp' && f.status === 'unverified'
+      );
+      for (const stale of unverifiedTotp) {
+        try {
+          await supabase.auth.mfa.unenroll({ factorId: stale.id });
+        } catch {}
+      }
       const { data, error } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
         friendlyName: 'ScalePods Ops Authenticator',
@@ -157,12 +166,22 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
             {enrollData && (
               <div className="space-y-3 bg-[#16161A] border border-white/[0.08] rounded-lg p-4">
                 <p className="text-xs text-zinc-300">Scan QR code in your authenticator app:</p>
-                <div
-                  className="bg-white p-2 rounded-md w-40 h-40 mx-auto flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                  dangerouslySetInnerHTML={{
-                    __html: DOMPurify.sanitize(enrollData.qr_code, { USE_PROFILES: { svg: true } }),
-                  }}
-                />
+                {enrollData.qr_code.startsWith('data:image/') ? (
+                  <div className="bg-white p-2 rounded-md w-40 h-40 mx-auto flex items-center justify-center">
+                    <img
+                      src={enrollData.qr_code}
+                      alt="Authenticator QR Code"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className="bg-white p-2 rounded-md w-40 h-40 mx-auto flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                    dangerouslySetInnerHTML={{
+                      __html: DOMPurify.sanitize(enrollData.qr_code, { USE_PROFILES: { svg: true } }),
+                    }}
+                  />
+                )}
                 <div className="text-[11px] font-mono text-zinc-400 break-all text-center select-all">
                   {enrollData.secret}
                 </div>
