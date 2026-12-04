@@ -94,7 +94,14 @@ export async function POST(request: NextRequest) {
     subEntity?.notes?.workspace_id || payEntity?.notes?.workspace_id || null;
   let isUpgradeReplacement = false;
 
-  if (!subRow && replacesSubId && notesWorkspaceId) {
+  const UPGRADE_ACTIVATION_EVENTS = new Set([
+    'subscription.authenticated',
+    'subscription.activated',
+    'subscription.charged',
+    'invoice.paid',
+  ]);
+
+  if (!subRow && replacesSubId && notesWorkspaceId && UPGRADE_ACTIVATION_EVENTS.has(eventType)) {
     const { data: replacedRow } = await admin
       .from('workspace_subscriptions')
       .select('*')

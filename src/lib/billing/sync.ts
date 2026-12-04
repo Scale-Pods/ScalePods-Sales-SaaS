@@ -44,6 +44,20 @@ export async function finalizeReplacedSubscription(params: {
   const oldId = (params.oldSubscriptionId || '').trim();
   if (!oldId || oldId === params.newSubscriptionId) return;
 
+  const admin = createAdminClient();
+  const { data: existingReplaceAudit } = await admin
+    .from('audit_logs')
+    .select('id')
+    .eq('workspace_id', params.workspaceId)
+    .eq('action', 'billing.subscription_replaced')
+    .eq('resource_id', params.newSubscriptionId)
+    .limit(1)
+    .maybeSingle();
+
+  if (existingReplaceAudit) {
+    return;
+  }
+
   try {
     const razorpay = getRazorpayClient();
     await razorpay.subscriptions.cancel(oldId, false);

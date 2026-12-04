@@ -113,9 +113,27 @@ export async function POST(request: NextRequest) {
       payEntity = null;
     }
 
+    const rzpSubStatus = String(fetched?.status || '').toLowerCase();
+    const rzpPayStatus = String(payEntity?.status || '').toLowerCase();
+    const isSubEntitled = rzpSubStatus === 'active' || rzpSubStatus === 'authenticated';
+    const isPayHealthy = rzpPayStatus === 'captured' || rzpPayStatus === 'authorized';
+    if (!isSubEntitled && !isPayHealthy) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PAYMENT_NOT_CONFIRMED',
+          error:
+            rzpPayStatus === 'failed'
+              ? 'Payment failed at Razorpay. No plan changes were applied.'
+              : 'Payment authorization is still pending confirmation. Click Refresh in a few seconds.',
+        },
+        { status: 400 }
+      );
+    }
+
     const safePaymentMeta = extractSafePaymentMetadata(payEntity);
     const nextStatus: 'authenticated' | 'active' =
-      fetched?.status === 'active' ? 'active' : 'authenticated';
+      rzpSubStatus === 'active' ? 'active' : 'authenticated';
     const periodStart = fetched?.current_start
       ? new Date(Number(fetched.current_start) * 1000).toISOString()
       : subRow?.current_period_start || new Date().toISOString();
