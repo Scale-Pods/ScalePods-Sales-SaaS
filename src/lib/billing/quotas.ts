@@ -103,7 +103,7 @@ export async function getWorkspaceEntitlements(
   const admin = createAdminClient();
   const now = new Date();
 
-  const [subRes, inboxRes, leadRes, quotaRes] = await Promise.all([
+  const [subRes, inboxRes, leadRes, quotaRes, overrideRes] = await Promise.all([
     admin
       .from('workspace_subscriptions')
       .select('*')
@@ -123,6 +123,15 @@ export async function getWorkspaceEntitlements(
       .from('workspace_quotas')
       .select('monthly_sends_used')
       .eq('workspace_id', workspaceId)
+      .maybeSingle(),
+    admin
+      .schema('ops')
+      .from('admin_entitlement_overrides')
+      .select('id, plan_tier, expires_at, reason')
+      .eq('workspace_id', workspaceId)
+      .gt('expires_at', now.toISOString())
+      .order('expires_at', { ascending: false })
+      .limit(1)
       .maybeSingle(),
   ]);
 
@@ -151,7 +160,13 @@ export async function getWorkspaceEntitlements(
 
   const subscribedPlan = BILLING_PLANS[subscription.plan_slug] || BILLING_PLANS.free;
   const hasPaidEntitlement = ENTITLED_STATUSES.has(subscription.subscription_status);
-  const effectivePlan = hasPaidEntitlement ? subscribedPlan : BILLING_PLANS.free;
+  const baseEffectivePlan = hasPaidEntitlement ? subscribedPlan : BILLING_PLANS.free;
+  const activeOverride = overrideRes?.data;
+  const overridePlan =
+    activeOverride?.plan_tier && BILLING_PLANS[activeOverride.plan_tier as BillingPlanSlug]
+      ? BILLING_PLANS[activeOverride.plan_tier as BillingPlanSlug]
+      : null;
+  const effectivePlan = overridePlan || baseEffectivePlan;
 
   const inboxRows = (inboxRes.data || []) as Array<{ id: string; email: string }>;
   const inboxesUsed = inboxRows.length;

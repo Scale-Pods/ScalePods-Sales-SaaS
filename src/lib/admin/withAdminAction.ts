@@ -74,6 +74,8 @@ export interface AdminActionHandlerOutput<T> {
   after?: unknown;
   result: T;
   workspaceId?: string | null;
+  ticketId?: string | null;
+  reason?: string | null;
 }
 
 const ADMIN_NO_STORE_HEADERS = {
@@ -145,8 +147,8 @@ export async function withAdminAction<T extends Record<string, unknown>>(
     admin_email: adminCtx.email,
     target_workspace_id: handlerOutput.workspaceId ?? opts.workspaceId ?? null,
     action: opts.action,
-    ticket_id: opts.ticketId || null,
-    reason: opts.reason || null,
+    ticket_id: handlerOutput.ticketId ?? opts.ticketId ?? null,
+    reason: handlerOutput.reason ?? opts.reason ?? null,
     before_state: sanitizedBefore,
     after_state: sanitizedAfter,
     ip_address: getClientIp(opts.req),

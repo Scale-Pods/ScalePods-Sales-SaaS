@@ -13,6 +13,19 @@ export default function AppError({
 }) {
   useEffect(() => {
     console.error('[AppErrorBoundary]', error?.digest || 'unhandled-error');
+    try {
+      void fetch('/api/telemetry/client-error', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: error?.message || 'AppError unhandled render failure',
+          route: typeof window !== 'undefined' ? window.location.pathname : '/',
+          errorCode: 'APP_ERROR_BOUNDARY',
+          correlationId: error?.digest || undefined,
+          boundary: 'app/error.tsx',
+        }),
+      }).catch(() => {});
+    } catch {}
   }, [error]);
 
   return (

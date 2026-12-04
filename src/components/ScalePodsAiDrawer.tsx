@@ -30,6 +30,7 @@ import {
   ChevronDown,
   ChevronUp,
   UploadCloud,
+  LifeBuoy,
 } from 'lucide-react';
 import { PageContext } from '@/lib/ai-ops-agent';
 import {
@@ -844,6 +845,15 @@ export function ScalePodsAiDrawer({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 relative">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('scalepods:open-support'))}
+                className="px-2 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] hover:border-blue-500/40 text-[11px] text-zinc-200 inline-flex items-center gap-1"
+                title="Open Support / Raise Ticket"
+              >
+                <LifeBuoy className="w-3.5 h-3.5 text-blue-400" />
+                <span className="hidden sm:inline">Support</span>
+              </button>
               <Link
                 href="/help"
                 target="_blank"

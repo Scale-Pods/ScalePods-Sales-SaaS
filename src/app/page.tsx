@@ -86,6 +86,10 @@ const VerificationResultsModal = dynamic(
   () => import('@/components/VerificationResultsModal').then((m) => m.VerificationResultsModal),
   { ssr: false }
 );
+const SupportTicketDrawer = dynamic(
+  () => import('@/components/SupportTicketDrawer').then((m) => m.SupportTicketDrawer),
+  { ssr: false }
+);
 import { Popover, PopoverTrigger, PopoverContent, Select, InfoTooltip } from '@/components/ui';
 import type { WorkspaceRole, WorkspaceSummary } from '@/lib/workspace';
 import { ConnectedAccount, OutreachLog } from '@/lib/types';
@@ -121,6 +125,7 @@ import {
   ShieldCheck,
   Loader2,
   Briefcase,
+  LifeBuoy,
 } from 'lucide-react';
 
 type TabView =
@@ -217,7 +222,14 @@ function DashboardContent() {
     };
   }, []);
   const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
+  const [isSupportDrawerOpen, setIsSupportDrawerOpen] = useState(false);
   const [isAiStreaming, setIsAiStreaming] = useState(false);
+
+  useEffect(() => {
+    const onOpenSupport = () => setIsSupportDrawerOpen(true);
+    window.addEventListener('scalepods:open-support', onOpenSupport);
+    return () => window.removeEventListener('scalepods:open-support', onOpenSupport);
+  }, []);
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(() => {
@@ -724,8 +736,29 @@ function DashboardContent() {
           </nav>
         </div>
 
-        {/* Bottom: Settings Shortcut & Portaled Account Menu Popover */}
+        {/* Bottom: Support, Settings Shortcut & Portaled Account Menu Popover */}
         <div className="flex flex-col gap-1.5 w-full px-3">
+          <button
+            type="button"
+            onClick={() => setIsSupportDrawerOpen(true)}
+            aria-label="Support & Tickets"
+            title="Support & Tickets"
+            className={`w-full h-10 px-3 rounded-xl flex items-center gap-3 transition-colors duration-150 ${
+              isSupportDrawerOpen
+                ? 'bg-[#2563EB] text-white font-semibold'
+                : 'text-zinc-400 hover:text-white hover:bg-[#16161A]'
+            }`}
+          >
+            <LifeBuoy className="w-4 h-4 shrink-0" />
+            <span
+              className={`text-xs whitespace-nowrap transition-opacity duration-150 ${
+                sidebarPinned ? 'opacity-100' : 'opacity-0 group-hover/sidebar:opacity-100'
+              }`}
+            >
+              Support
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => navigateToTab('settings', 'profile')}
@@ -1255,6 +1288,20 @@ function DashboardContent() {
 
         return null;
       })()}
+
+      <SupportTicketDrawer
+        isOpen={isSupportDrawerOpen}
+        onClose={() => setIsSupportDrawerOpen(false)}
+        autoContext={{
+          currentView: activeTab,
+          activeCampaignId:
+            activeTab === 'campaigns' ? activeCampaignContext.campaignId || activeCampaignId : null,
+          activeCampaignName: activeTab === 'campaigns' ? activeCampaignContext.campaignName : null,
+          activeCampaignStatus: activeTab === 'campaigns' ? activeCampaignContext.campaignStatus : null,
+          activeThreadKey: activeTab === 'unibox' ? activeThreadKey : null,
+          activeSettingsSection: activeTab === 'settings' ? settingsSection : null,
+        }}
+      />
 
       <VerificationResultsModal
         job={reviewJob}

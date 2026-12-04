@@ -57,6 +57,9 @@ export async function GET(
         billingWebhooksRes,
         configHistoryRes,
         leadsRes,
+        errorEventsRes,
+        overridesRes,
+        ticketsRes,
       ] = await Promise.all([
         resolveWorkspaceUsers([workspace.owner_id]),
         publicDb
@@ -135,6 +138,24 @@ export async function GET(
           .eq('workspace_id', id)
           .order('created_at', { ascending: false })
           .limit(100),
+        opsDb
+          .from('error_events')
+          .select('id, user_id, source, route, status_code, error_code, message, correlation_id, metadata, created_at')
+          .eq('workspace_id', id)
+          .order('created_at', { ascending: false })
+          .limit(100),
+        opsDb
+          .from('admin_entitlement_overrides')
+          .select('id, plan_tier, expires_at, reason, ticket_id, granted_by, created_at')
+          .eq('workspace_id', id)
+          .order('created_at', { ascending: false })
+          .limit(20),
+        publicDb
+          .from('support_tickets')
+          .select('id, ticket_number, subject, category, status, priority, created_at, updated_at')
+          .eq('workspace_id', id)
+          .order('updated_at', { ascending: false })
+          .limit(20),
       ]);
 
       const ownerInfo = ownerMap.get(workspace.owner_id);
@@ -165,6 +186,7 @@ export async function GET(
             quotas: quotasRes.data || null,
             invoices: invoicesRes.data || [],
             webhook_events: billingWebhooksRes.data || [],
+            overrides: overridesRes.data || [],
           },
           dispatch: {
             campaigns: campaignsRes.data || [],
@@ -178,6 +200,8 @@ export async function GET(
               quota: channelQuota,
             },
           },
+          error_events: errorEventsRes.data || [],
+          tickets: ticketsRes.data || [],
           config_history: configHistoryRes.data || [],
           leads: maskedLeads,
         },

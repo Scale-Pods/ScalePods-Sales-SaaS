@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 
 export default function GlobalError({
@@ -9,6 +10,22 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    try {
+      void fetch('/api/telemetry/client-error', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: error?.message || 'GlobalError critical render failure',
+          route: typeof window !== 'undefined' ? window.location.pathname : '/',
+          errorCode: 'GLOBAL_ERROR_BOUNDARY',
+          correlationId: error?.digest || undefined,
+          boundary: 'app/global-error.tsx',
+        }),
+      }).catch(() => {});
+    } catch {}
+  }, [error]);
+
   return (
     <html lang="en" className="dark">
       <body className="min-h-screen bg-[#09090B] text-zinc-100 flex items-center justify-center p-6 antialiased">

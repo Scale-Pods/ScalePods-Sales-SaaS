@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
+  Activity,
+  AlertOctagon,
   ArrowLeft,
   CheckCircle2,
   ChevronDown,
@@ -13,8 +15,11 @@ import {
   Inbox,
   Loader2,
   Mail,
+  RefreshCw,
+  RotateCcw,
   Send,
   ShieldAlert,
+  SlidersHorizontal,
   Users,
 } from 'lucide-react';
 import { InfoHoverCard } from '@/components/ui/InfoHoverCard';
@@ -23,8 +28,10 @@ import type {
   ChannelErrorEvent,
   ChannelQuotaSummary,
 } from '@/lib/admin/channelAdapter';
+import { AdminCampaignDrawer } from './AdminCampaignDrawer';
+import { AdminStepUpModal } from './AdminStepUpModal';
 
-type InspectorTab = 'dispatch' | 'inboxes' | 'billing' | 'history' | 'leads';
+type InspectorTab = 'errors' | 'dispatch' | 'inboxes' | 'billing' | 'history' | 'leads';
 
 interface InspectorPayload {
   workspace: {
@@ -43,6 +50,7 @@ interface InspectorPayload {
     quotas: Record<string, any> | null;
     invoices: Array<Record<string, any>>;
     webhook_events: Array<Record<string, any>>;
+    overrides?: Array<Record<string, any>>;
   };
   dispatch: {
     campaigns: Array<Record<string, any>>;
@@ -56,6 +64,7 @@ interface InspectorPayload {
       quota: ChannelQuotaSummary;
     };
   };
+  error_events?: Array<Record<string, any>>;
   config_history: Array<Record<string, any>>;
   leads: Array<{
     id: string;
@@ -84,15 +93,54 @@ function formatTs(iso: string | null | undefined): string {
   });
 }
 
-export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }) {
-  const [tab, setTab] = useState<InspectorTab>('dispatch');
+export function AdminWorkspaceInspector({
+  workspaceId,
+  defaultTicketId = '',
+  compact = false,
+}: {
+  workspaceId: string;
+  defaultTicketId?: string;
+  compact?: boolean;
+}) {
+  const [tab, setTab] = useState<InspectorTab>('errors');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
   const [data, setData] = useState<InspectorPayload | null>(null);
   const [expandedJsonIds, setExpandedJsonIds] = useState<Set<string>>(new Set());
   const [revealingPii, setRevealingPii] = useState(false);
   const [piiRevealedAt, setPiiRevealedAt] = useState<string | null>(null);
-  const [ticketInput, setTicketInput] = useState('');
+  const [ticketInput, setTicketInput] = useState(defaultTicketId);
+
+  // Campaign Deep Drawer
+  const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null);
+
+  // Step-Up MFA retry modal
+  const [stepUpState, setStepUpState] = useState<{
+    open: boolean;
+    label: string;
+    retryFn: (() => Promise<void>) | null;
+  }>({ open: false, label: '', retryFn: null });
+
+  // Inbox handshake diagnostics map
+  const [testingInboxId, setTestingInboxId] = useState<string | null>(null);
+  const [inboxDiagMap, setInboxDiagMap] = useState<Record<string, any>>({});
+
+  // Billing reconcile & override states
+  const [reconciling, setReconciling] = useState(false);
+  const [overridePlan, setOverridePlan] = useState('pro_monthly');
+  const [overrideHours, setOverrideHours] = useState(72);
+  const [overrideReason, setOverrideReason] = useState('');
+  const [grantingOverride, setGrantingOverride] = useState(false);
+
+  // Queue requeue state
+  const [requeuing, setRequeuing] = useState(false);
+
+  useEffect(() => {
+    if (defaultTicketId && !ticketInput) setTicketInput(defaultTicketId);
+  }, [defaultTicketId, ticketInput]);
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -117,6 +165,10 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
     loadWorkspace();
   }, [loadWorkspace]);
 
+  const promptStepUp = (retryFn: () => Promise<void>, label: string) => {
+    setStepUpState({ open: true, label, retryFn });
+  };
+
   const toggleExpanded = (key: string) => {
     setExpandedJsonIds((prev) => {
       const next = new Set(prev);
@@ -124,6 +176,161 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
       else next.add(key);
       return next;
     });
+  };
+
+  const getAuditMeta = (fallbackReason: string) => ({
+    ticketId: (ticketInput || defaultTicketId || `OPS-${workspaceId.slice(0, 8)}`).trim(),
+    reason: fallbackReason,
+  });
+
+  const handleTestInbox = async (inboxId: string) => {
+    const run = async () => {
+      try {
+        setTestingInboxId(inboxId);
+        setActionBanner(null);
+        const res = await fetch(
+          `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/inboxes/${encodeURIComponent(inboxId)}/test`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(getAuditMeta('Live server-side inbox handshake diagnostic')),
+          }
+        );
+        const json = await res.json();
+        if (res.status === 403 && json.code === 'STEP_UP_MFA_REQUIRED') {
+          promptStepUp(run, 'Test inbox handshake');
+          return;
+        }
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || 'Inbox handshake test failed');
+        }
+        setInboxDiagMap((prev) => ({ ...prev, [inboxId]: json.diagnostics }));
+        setActionBanner({
+          type: json.diagnostics?.healthy ? 'ok' : 'err',
+          text: json.diagnostics?.healthy
+            ? `Handshake verified for ${json.diagnostics?.email}`
+            : `Handshake reported issue for ${json.diagnostics?.email}`,
+        });
+      } catch (err: any) {
+        setActionBanner({ type: 'err', text: err?.message || 'Inbox test failed' });
+      } finally {
+        setTestingInboxId(null);
+      }
+    };
+    await run();
+  };
+
+  const handleBillingReconcile = async () => {
+    const run = async () => {
+      try {
+        setReconciling(true);
+        setActionBanner(null);
+        const res = await fetch(
+          `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/billing/reconcile`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(getAuditMeta('Force Razorpay subscription reconciliation')),
+          }
+        );
+        const json = await res.json();
+        if (res.status === 403 && json.code === 'STEP_UP_MFA_REQUIRED') {
+          promptStepUp(run, 'Reconcile Razorpay billing');
+          return;
+        }
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || 'Billing reconciliation failed');
+        }
+        setActionBanner({
+          type: 'ok',
+          text: `Billing synced: ${json.reconciled?.plan_slug} (${json.reconciled?.subscription_status})`,
+        });
+        await loadWorkspace();
+      } catch (err: any) {
+        setActionBanner({ type: 'err', text: err?.message || 'Reconcile failed' });
+      } finally {
+        setReconciling(false);
+      }
+    };
+    await run();
+  };
+
+  const handleGrantOverride = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const run = async () => {
+      try {
+        setGrantingOverride(true);
+        setActionBanner(null);
+        const meta = getAuditMeta(overrideReason.trim() || 'Temporary support plan override');
+        const res = await fetch(
+          `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/billing/override`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              planTier: overridePlan,
+              durationHours: Number(overrideHours),
+              ticketId: meta.ticketId,
+              reason: meta.reason,
+            }),
+          }
+        );
+        const json = await res.json();
+        if (res.status === 403 && json.code === 'STEP_UP_MFA_REQUIRED') {
+          promptStepUp(run, 'Grant billing entitlement override');
+          return;
+        }
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || 'Failed creating override');
+        }
+        setOverrideReason('');
+        setActionBanner({
+          type: 'ok',
+          text: `Granted ${overridePlan} override for ${overrideHours}h (effective: ${json.effective_plan})`,
+        });
+        await loadWorkspace();
+      } catch (err: any) {
+        setActionBanner({ type: 'err', text: err?.message || 'Override failed' });
+      } finally {
+        setGrantingOverride(false);
+      }
+    };
+    await run();
+  };
+
+  const handleRequeueJobs = async () => {
+    const run = async () => {
+      try {
+        setRequeuing(true);
+        setActionBanner(null);
+        const res = await fetch(
+          `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/queue/requeue`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(getAuditMeta('Requeue failed or lock-expired dispatch jobs')),
+          }
+        );
+        const json = await res.json();
+        if (res.status === 403 && json.code === 'STEP_UP_MFA_REQUIRED') {
+          promptStepUp(run, 'Requeue stuck send jobs');
+          return;
+        }
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || 'Queue requeue failed');
+        }
+        setActionBanner({
+          type: 'ok',
+          text: `Requeued ${json.requeued_count} failed/stuck job(s) back to pending.`,
+        });
+        await loadWorkspace();
+      } catch (err: any) {
+        setActionBanner({ type: 'err', text: err?.message || 'Requeue failed' });
+      } finally {
+        setRequeuing(false);
+      }
+    };
+    await run();
   };
 
   const handleRevealPii = async () => {
@@ -156,7 +363,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20 text-zinc-400 text-xs gap-2">
+      <div className="flex items-center justify-center py-16 text-zinc-400 text-xs gap-2">
         <Loader2 className="w-4 h-4 animate-spin" />
         Loading workspace diagnostics...
       </div>
@@ -166,13 +373,15 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
   if (error || !data) {
     return (
       <div className="space-y-4">
-        <Link
-          href="/admin"
-          className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Overview
-        </Link>
+        {!compact && (
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Overview
+          </Link>
+        )}
         <div className="bg-red-500/10 border border-red-500/20 text-red-300 text-xs rounded-lg p-4">
           {error || 'Workspace diagnostics unavailable'}
         </div>
@@ -183,30 +392,35 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
   const ws = data.workspace;
   const sub = data.billing.subscription;
   const profile = data.billing.profile;
+  const errorEvents = data.error_events || [];
+  const overrides = data.billing.overrides || [];
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ComponentType<any> }> = [
-    { id: 'dispatch', label: 'Dispatch & Queue', icon: Send },
+    { id: 'errors', label: `Errors & Bugs (${errorEvents.length})`, icon: AlertOctagon },
+    { id: 'dispatch', label: 'Campaigns & Queue', icon: Send },
     { id: 'inboxes', label: 'Inboxes & OAuth', icon: Inbox },
-    { id: 'billing', label: 'Billing & Webhooks', icon: CreditCard },
+    { id: 'billing', label: 'Billing', icon: CreditCard },
     { id: 'history', label: 'Config History', icon: History },
     { id: 'leads', label: 'Leads (PII Masked)', icon: Users },
   ];
 
   return (
-    <div className="space-y-6 min-w-0">
-      <div className="space-y-3 min-w-0">
-        <Link
-          href="/admin"
-          className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Overview
-        </Link>
+    <div className="space-y-4 min-w-0">
+      <div className="space-y-2.5 min-w-0">
+        {!compact && (
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Overview
+          </Link>
+        )}
 
-        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 min-w-0">
+        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 min-w-0">
           <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-              <h1 className="text-lg font-semibold text-zinc-100 truncate">{ws.name}</h1>
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <h1 className="text-base font-semibold text-zinc-100 truncate">{ws.name}</h1>
               <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#2563EB]/15 text-blue-300 border border-blue-500/30">
                 {sub?.plan_slug || 'free'} · {sub?.subscription_status || 'free'}
               </span>
@@ -214,25 +428,42 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                 {profile?.billing_country || 'IN'}
               </span>
             </div>
-            <div className="text-xs text-zinc-400 font-mono truncate">{ws.id}</div>
+            <div className="text-[11px] text-zinc-400 font-mono truncate">
+              {ws.id} · Owner: {ws.owner_email || '—'} · {ws.member_count} member(s)
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs shrink-0">
-            <div className="min-w-0">
-              <div className="text-[11px] text-zinc-500">Owner</div>
-              <div className="text-zinc-200 truncate">{ws.owner_email || '—'}</div>
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] text-zinc-500">Members</div>
-              <div className="text-zinc-200 tabular-nums">{ws.member_count}</div>
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] text-zinc-500">Created</div>
-              <div className="text-zinc-200 tabular-nums">{formatTs(ws.created_at)}</div>
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              type="text"
+              value={ticketInput}
+              onChange={(e) => setTicketInput(e.target.value)}
+              placeholder="Audit Ticket ID"
+              className="w-36 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-zinc-100 placeholder:text-zinc-500 outline-none"
+            />
+            <button
+              type="button"
+              onClick={loadWorkspace}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-xs text-zinc-200"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh
+            </button>
           </div>
         </div>
       </div>
+
+      {actionBanner && (
+        <div
+          className={`text-xs rounded-lg px-3.5 py-2.5 border ${
+            actionBanner.type === 'ok'
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
+              : 'bg-red-500/10 border-red-500/20 text-red-300'
+          }`}
+        >
+          {actionBanner.text}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-1.5 border-b border-white/[0.08] overflow-x-auto pb-2">
@@ -244,7 +475,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                 active
                   ? 'bg-[#2563EB] text-white'
                   : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#16161A]'
@@ -257,13 +488,96 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
         })}
       </div>
 
-      {/* Tab 1: Dispatch & Queue */}
-      {tab === 'dispatch' && (
-        <div className="space-y-5 min-w-0">
-          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
-            <h2 className="text-xs font-semibold text-zinc-200">
-              Campaigns ({data.dispatch.campaigns.length})
+      {/* Tab 0: Errors & Bugs */}
+      {tab === 'errors' && (
+        <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <h2 className="text-xs font-semibold text-zinc-200 truncate">
+              Unified Error & Crash Feed ({errorEvents.length})
             </h2>
+            <span className="text-[11px] text-zinc-500 shrink-0">
+              API 5xx · Auth/Billing 4xx · Client ErrorBoundaries
+            </span>
+          </div>
+          {errorEvents.length === 0 ? (
+            <div className="py-8 text-center text-xs text-zinc-500 border border-white/[0.08] rounded-lg">
+              No error events recorded for this workspace.
+            </div>
+          ) : (
+            <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
+                    <th className="py-2 px-3">Time</th>
+                    <th className="py-2 px-3">Source</th>
+                    <th className="py-2 px-3">Route</th>
+                    <th className="py-2 px-3">Code</th>
+                    <th className="py-2 px-3">Message</th>
+                    <th className="py-2 px-3">Correlation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {errorEvents.map((ev) => (
+                    <tr key={ev.id}>
+                      <td className="py-2 px-3 tabular-nums whitespace-nowrap text-zinc-400">
+                        {formatTs(ev.created_at)}
+                      </td>
+                      <td className="py-2 px-3 font-mono whitespace-nowrap">
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                            ev.source === 'client'
+                              ? 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+                              : ev.source === 'worker'
+                              ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                              : 'bg-red-500/10 text-red-300 border-red-500/20'
+                          }`}
+                        >
+                          {ev.source}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 font-mono text-zinc-300 max-w-[180px] truncate">
+                        {ev.route || '—'}
+                      </td>
+                      <td className="py-2 px-3 font-mono whitespace-nowrap text-zinc-300 tabular-nums">
+                        {ev.status_code || '—'} {ev.error_code || ''}
+                      </td>
+                      <td className="py-2 px-3 text-red-300 max-w-[260px] truncate">
+                        {ev.message}
+                      </td>
+                      <td className="py-2 px-3 font-mono text-[11px] text-zinc-500 max-w-[120px] truncate">
+                        {ev.correlation_id || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 1: Dispatch & Campaigns */}
+      {tab === 'dispatch' && (
+        <div className="space-y-4 min-w-0">
+          <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <h2 className="text-xs font-semibold text-zinc-200 truncate">
+                Campaigns ({data.dispatch.campaigns.length})
+              </h2>
+              <button
+                type="button"
+                onClick={handleRequeueJobs}
+                disabled={requeuing}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#16161A] hover:bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-zinc-200"
+              >
+                {requeuing ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <RotateCcw className="w-3 h-3" />
+                )}
+                Requeue Failed / Stuck Jobs
+              </button>
+            </div>
             <div className="w-full max-w-full overflow-x-auto border border-white/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
@@ -271,8 +585,8 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                     <th className="py-2 px-3">Campaign</th>
                     <th className="py-2 px-3">Status</th>
                     <th className="py-2 px-3">Timezone & Window</th>
-                    <th className="py-2 px-3">Bounce Kill</th>
                     <th className="py-2 px-3">Pause Reason</th>
+                    <th className="py-2 px-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -285,7 +599,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                   ) : (
                     data.dispatch.campaigns.map((c) => (
                       <tr key={c.id}>
-                        <td className="py-2 px-3 max-w-[220px]">
+                        <td className="py-2 px-3 max-w-[200px]">
                           <div className="text-zinc-100 font-medium truncate">{c.name}</div>
                           <div className="text-[11px] font-mono text-zinc-500 truncate">{c.id}</div>
                         </td>
@@ -293,11 +607,18 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                         <td className="py-2 px-3 tabular-nums whitespace-nowrap text-zinc-300">
                           {c.timezone} · {c.send_window_start}-{c.send_window_end}
                         </td>
-                        <td className="py-2 px-3 tabular-nums whitespace-nowrap">
-                          {c.auto_pause_bounce_rate}%
-                        </td>
-                        <td className="py-2 px-3 text-amber-300 max-w-[260px] truncate">
+                        <td className="py-2 px-3 text-amber-300 max-w-[200px] truncate">
                           {c.pause_reason || '—'}
+                        </td>
+                        <td className="py-2 px-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setEditingCampaignId(c.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#16161A] hover:bg-[#2563EB] border border-white/[0.08] text-[11px] text-zinc-200 hover:text-white transition-colors"
+                          >
+                            <SlidersHorizontal className="w-3 h-3" />
+                            Inspect & Edit
+                          </button>
                         </td>
                       </tr>
                     ))
@@ -319,14 +640,13 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                     <th className="py-2 px-3">Status</th>
                     <th className="py-2 px-3">Provider Code</th>
                     <th className="py-2 px-3">Latency</th>
-                    <th className="py-2 px-3">Correlation ID</th>
                     <th className="py-2 px-3">Error</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
                   {data.dispatch.send_attempts.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-6 text-center text-zinc-500">
+                      <td colSpan={5} className="py-6 text-center text-zinc-500">
                         No send_attempts recorded yet.
                       </td>
                     </tr>
@@ -343,10 +663,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                         <td className="py-2 px-3 tabular-nums whitespace-nowrap">
                           {a.latency_ms != null ? `${a.latency_ms}ms` : '—'}
                         </td>
-                        <td className="py-2 px-3 font-mono text-[11px] text-zinc-500 max-w-[160px] truncate">
-                          {a.correlation_id || '—'}
-                        </td>
-                        <td className="py-2 px-3 text-red-300 max-w-[260px] truncate">
+                        <td className="py-2 px-3 text-red-300 max-w-[240px] truncate">
                           {a.error_message || '—'}
                         </td>
                       </tr>
@@ -388,7 +705,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                         <td className="py-2 px-3 font-mono">{j.queue}</td>
                         <td className="py-2 px-3 font-mono">{j.state}</td>
                         <td className="py-2 px-3 font-mono text-zinc-400">{j.worker_id || '—'}</td>
-                        <td className="py-2 px-3 text-red-300 max-w-[280px] truncate">
+                        <td className="py-2 px-3 text-red-300 max-w-[240px] truncate">
                           {j.error_message || '—'}
                         </td>
                       </tr>
@@ -403,7 +720,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
 
       {/* Tab 2: Inboxes & OAuth */}
       {tab === 'inboxes' && (
-        <div className="space-y-5 min-w-0">
+        <div className="space-y-4 min-w-0">
           <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-3 min-w-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -413,12 +730,11 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                 </h2>
                 <InfoHoverCard
                   title="Zero-Secret Inspection"
-                  description="Rendered via EmailChannelAdapter using safe metadata columns only. Encrypted SMTP/OAuth vaults are never decrypted."
+                  description="Handshake tests run strictly server-side and return only pass/fail diagnostics without decrypted secrets."
                 />
               </div>
               <div className="text-[11px] text-zinc-400 tabular-nums shrink-0">
-                Quota: {data.channels.email.quota.accountsUsed}/{data.channels.email.quota.accountsLimit} inboxes ·{' '}
-                {data.channels.email.quota.monthlyUsed}/{data.channels.email.quota.monthlyLimit} mo
+                {data.channels.email.quota.accountsUsed}/{data.channels.email.quota.accountsLimit} inboxes
               </div>
             </div>
 
@@ -428,79 +744,90 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                   No email accounts connected.
                 </div>
               ) : (
-                data.channels.email.accounts.map((acc) => (
-                  <div
-                    key={acc.id}
-                    className="bg-[#16161A] border border-white/[0.08] rounded-lg p-4 space-y-3 min-w-0"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-zinc-100 truncate">
-                          {acc.address}
+                data.channels.email.accounts.map((acc) => {
+                  const diag = inboxDiagMap[acc.id];
+                  return (
+                    <div
+                      key={acc.id}
+                      className="bg-[#16161A] border border-white/[0.08] rounded-lg p-3.5 space-y-2.5 min-w-0"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-zinc-100 truncate">
+                            {acc.address}
+                          </div>
+                          <div className="text-[11px] font-mono text-zinc-400 truncate">
+                            {acc.provider} · {acc.espType || 'unknown'} ·{' '}
+                            <span className="tabular-nums">
+                              {acc.emailsSentToday}/{acc.dailySendLimit}
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-[11px] font-mono text-zinc-400 truncate">
-                          {acc.provider} · ESP: {acc.espType || 'unknown'} · Daily:{' '}
-                          <span className="tabular-nums">
-                            {acc.emailsSentToday}/{acc.dailySendLimit}
-                          </span>
-                        </div>
-                      </div>
-                      <span
-                        className={`text-[11px] font-mono px-2 py-0.5 rounded border self-start sm:self-auto shrink-0 ${
-                          acc.connectionStatus === 'connected' && acc.isActive
-                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                            : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
-                        }`}
-                      >
-                        {acc.connectionStatus}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
-                      <div>
-                        <span className="text-zinc-500">Token Expiry: </span>
-                        <span className="text-zinc-200 tabular-nums">
-                          {formatTs(acc.tokenExpiresAt)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-zinc-500">Last Sync: </span>
-                        <span className="text-zinc-200 tabular-nums">
-                          {formatTs(acc.lastSyncedAt)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-zinc-500">DNS (SPF/DKIM/DMARC): </span>
-                        <span className="text-zinc-200 font-mono">
-                          {acc.dnsHealth
-                            ? `${(acc.dnsHealth as any).spf?.valid ? 'SPF✓' : 'SPF✕'} / ${
-                                (acc.dnsHealth as any).dkim?.valid ? 'DKIM✓' : 'DKIM✕'
-                              } / ${(acc.dnsHealth as any).dmarc?.valid ? 'DMARC✓' : 'DMARC✕'}`
-                            : 'Not checked'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {acc.grantedScopes.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {acc.grantedScopes.map((scope) => (
+                        <div className="flex items-center gap-2 shrink-0">
                           <span
-                            key={scope}
-                            className="text-[10px] font-mono bg-[#101013] border border-white/[0.08] text-zinc-300 px-2 py-0.5 rounded"
+                            className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                              acc.connectionStatus === 'connected' && acc.isActive
+                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                            }`}
                           >
-                            {scope.replace('https://www.googleapis.com/auth/', '')}
+                            {acc.connectionStatus}
                           </span>
-                        ))}
+                          <button
+                            type="button"
+                            onClick={() => handleTestInbox(acc.id)}
+                            disabled={testingInboxId === acc.id}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-[11px] font-medium text-white"
+                          >
+                            {testingInboxId === acc.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Activity className="w-3 h-3" />
+                            )}
+                            Test Handshake
+                          </button>
+                        </div>
                       </div>
-                    )}
 
-                    {(acc.pauseReason || acc.lastError) && (
-                      <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded px-3 py-2">
-                        {acc.pauseReason || acc.lastError}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+                        <div>
+                          <span className="text-zinc-500">Token Expiry: </span>
+                          <span className="text-zinc-200 tabular-nums">
+                            {formatTs(acc.tokenExpiresAt)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-zinc-500">Last Sync: </span>
+                          <span className="text-zinc-200 tabular-nums">
+                            {formatTs(acc.lastSyncedAt)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-zinc-500">DNS: </span>
+                          <span className="text-zinc-200 font-mono">
+                            {acc.dnsHealth
+                              ? `${(acc.dnsHealth as any).spf?.valid ? 'SPF✓' : 'SPF✕'} / ${
+                                  (acc.dnsHealth as any).dkim?.valid ? 'DKIM✓' : 'DKIM✕'
+                                } / ${(acc.dnsHealth as any).dmarc?.valid ? 'DMARC✓' : 'DMARC✕'}`
+                              : 'Not checked'}
+                          </span>
+                        </div>
                       </div>
-                    )}
-                  </div>
-                ))
+
+                      {diag && (
+                        <pre className="p-2.5 rounded bg-[#09090B] border border-white/[0.08] text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                          {JSON.stringify(diag, null, 2)}
+                        </pre>
+                      )}
+
+                      {(acc.pauseReason || acc.lastError) && (
+                        <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded px-3 py-1.5">
+                          {acc.pauseReason || acc.lastError}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
@@ -514,7 +841,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                 <thead>
                   <tr className="bg-[#16161A] border-b border-white/[0.08] text-[11px] text-zinc-400">
                     <th className="py-2 px-3">Time</th>
-                    <th className="py-2 px-3">Event Type</th>
+                    <th className="py-2 px-3">Event</th>
                     <th className="py-2 px-3">Code</th>
                     <th className="py-2 px-3">Message</th>
                   </tr>
@@ -534,7 +861,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                         </td>
                         <td className="py-2 px-3 font-mono">{ev.eventType}</td>
                         <td className="py-2 px-3 font-mono text-zinc-300">{ev.errorCode || '—'}</td>
-                        <td className="py-2 px-3 text-red-300 max-w-[360px] truncate">
+                        <td className="py-2 px-3 text-red-300 max-w-[300px] truncate">
                           {ev.errorMessage || '—'}
                         </td>
                       </tr>
@@ -547,13 +874,28 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
         </div>
       )}
 
-      {/* Tab 3: Billing & Webhooks */}
+      {/* Tab 3: Billing & Overrides */}
       {tab === 'billing' && (
-        <div className="space-y-5 min-w-0">
+        <div className="space-y-4 min-w-0">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-2 text-xs min-w-0">
-              <h2 className="font-semibold text-zinc-200">Subscription State</h2>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 text-xs min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-zinc-200">Subscription & Force Sync</h2>
+                <button
+                  type="button"
+                  onClick={handleBillingReconcile}
+                  disabled={reconciling}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-[11px] font-medium text-white"
+                >
+                  {reconciling ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3 h-3" />
+                  )}
+                  Force Sync Razorpay
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                 <span className="text-zinc-500">Plan:</span>
                 <span className="font-mono text-zinc-200">{sub?.plan_slug || 'free'}</span>
                 <span className="text-zinc-500">Status:</span>
@@ -562,31 +904,80 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                 <span className="font-mono text-zinc-300 truncate">
                   {sub?.razorpay_subscription_id || '—'}
                 </span>
-                <span className="text-zinc-500">Payment Method:</span>
-                <span className="text-zinc-300 truncate">
-                  {sub?.payment_method_label || sub?.payment_method_type || '—'}
-                </span>
-                <span className="text-zinc-500">Period End:</span>
-                <span className="tabular-nums text-zinc-300">{formatTs(sub?.current_period_end)}</span>
-              </div>
-            </div>
-
-            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-2 text-xs min-w-0">
-              <h2 className="font-semibold text-zinc-200">Billing Profile</h2>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <span className="text-zinc-500">Legal Name:</span>
-                <span className="text-zinc-200 truncate">{profile?.legal_name || '—'}</span>
-                <span className="text-zinc-500">Country:</span>
-                <span className="font-mono text-zinc-200">{profile?.billing_country || 'IN'}</span>
-                <span className="text-zinc-500">GSTIN:</span>
-                <span className="font-mono text-zinc-300">{profile?.gstin || '—'}</span>
                 <span className="text-zinc-500">Credit Balance:</span>
                 <span className="tabular-nums text-zinc-200">
                   ₹{((Number(profile?.credit_balance_paise || 0)) / 100).toFixed(2)}
                 </span>
               </div>
             </div>
+
+            <form
+              onSubmit={handleGrantOverride}
+              className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 text-xs min-w-0"
+            >
+              <h2 className="font-semibold text-zinc-200">Time-Boxed Entitlement Override</h2>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={overridePlan}
+                  onChange={(e) => setOverridePlan(e.target.value)}
+                  className="min-w-0 truncate pr-8 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none"
+                >
+                  <option value="basic_monthly">basic_monthly</option>
+                  <option value="pro_monthly">pro_monthly</option>
+                  <option value="enterprise_monthly">enterprise_monthly</option>
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={overrideHours}
+                  onChange={(e) => setOverrideHours(Number(e.target.value))}
+                  placeholder="Hours (72)"
+                  className="bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 tabular-nums outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  placeholder="Override reason (required)"
+                  className="flex-1 min-w-0 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={grantingOverride}
+                  className="px-3 py-1.5 rounded-lg bg-[#16161A] hover:bg-white/[0.08] border border-white/[0.12] text-xs font-medium text-zinc-100 shrink-0"
+                >
+                  {grantingOverride ? 'Granting...' : 'Grant Override'}
+                </button>
+              </div>
+            </form>
           </div>
+
+          {overrides.length > 0 && (
+            <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-2">
+              <h2 className="text-xs font-semibold text-zinc-200">
+                Active & Historical Overrides ({overrides.length})
+              </h2>
+              <div className="space-y-1.5">
+                {overrides.map((ov) => (
+                  <div
+                    key={ov.id}
+                    className="flex items-center justify-between gap-3 bg-[#16161A] border border-white/[0.06] rounded px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-blue-300">{ov.plan_tier}</span>
+                      <span className="text-zinc-400"> · {ov.reason}</span>
+                    </div>
+                    <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                      Expires {formatTs(ov.expires_at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <h2 className="text-xs font-semibold text-zinc-200">
@@ -609,7 +1000,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                       <button
                         type="button"
                         onClick={() => toggleExpanded(key)}
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left text-xs hover:bg-white/[0.02]"
+                        className="w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-xs hover:bg-white/[0.02]"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {open ? (
@@ -618,30 +1009,11 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                             <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                           )}
                           <span className="font-mono text-zinc-100 truncate">{ev.event_type}</span>
-                          <span className="text-[11px] font-mono text-zinc-500 truncate">
-                            {ev.razorpay_event_id}
-                          </span>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span
-                            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                              ev.signature_valid
-                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                                : 'bg-red-500/10 text-red-300 border-red-500/20'
-                            }`}
-                          >
-                            {ev.signature_valid ? 'SIG OK' : 'INVALID SIG'}
-                          </span>
-                          <span className="text-[11px] text-zinc-400 tabular-nums">
-                            {formatTs(ev.created_at)}
-                          </span>
-                        </div>
+                        <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                          {formatTs(ev.created_at)}
+                        </span>
                       </button>
-                      {ev.error_message && (
-                        <div className="px-3.5 py-1.5 bg-red-500/10 border-t border-red-500/20 text-[11px] text-red-300">
-                          {ev.error_message}
-                        </div>
-                      )}
                       {open && (
                         <pre className="p-3 bg-[#09090B] border-t border-white/[0.08] text-[11px] font-mono text-zinc-300 overflow-x-auto">
                           {JSON.stringify(ev.raw_payload, null, 2)}
@@ -679,7 +1051,7 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                     <button
                       type="button"
                       onClick={() => toggleExpanded(key)}
-                      className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left text-xs hover:bg-white/[0.02]"
+                      className="w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-xs hover:bg-white/[0.02]"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         {open ? (
@@ -698,22 +1070,12 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                     </button>
                     {open && (
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 bg-[#09090B] border-t border-white/[0.08]">
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                            Before (old_data)
-                          </div>
-                          <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto">
-                            {JSON.stringify(ch.old_data, null, 2)}
-                          </pre>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                            After (new_data)
-                          </div>
-                          <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto">
-                            {JSON.stringify(ch.new_data, null, 2)}
-                          </pre>
-                        </div>
+                        <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                          {JSON.stringify(ch.old_data, null, 2)}
+                        </pre>
+                        <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto">
+                          {JSON.stringify(ch.new_data, null, 2)}
+                        </pre>
                       </div>
                     )}
                   </div>
@@ -727,38 +1089,28 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
       {/* Tab 5: Leads (PII Masked) */}
       {tab === 'leads' && (
         <div className="bg-[#101013] border border-white/[0.08] rounded-xl p-4 space-y-4 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
             <div className="min-w-0">
               <h2 className="text-xs font-semibold text-zinc-200 truncate">
                 Workspace Leads ({data.leads.length})
               </h2>
               <p className="text-[11px] text-zinc-500 truncate">
-                Emails and last names are masked by default; revealing PII logs an audited event.
+                Masked by default; revealing PII records an audited workspace.reveal_pii event.
               </p>
             </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <input
-                type="text"
-                value={ticketInput}
-                onChange={(e) => setTicketInput(e.target.value)}
-                placeholder="Ticket ID (optional)"
-                className="w-36 bg-[#16161A] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleRevealPii}
-                disabled={revealingPii}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white transition-colors"
-              >
-                {revealingPii ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Eye className="w-3.5 h-3.5" />
-                )}
-                Reveal PII
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleRevealPii}
+              disabled={revealingPii}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white shrink-0"
+            >
+              {revealingPii ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Eye className="w-3.5 h-3.5" />
+              )}
+              Reveal PII
+            </button>
           </div>
 
           {piiRevealedAt && (
@@ -779,13 +1131,12 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                   <th className="py-2 px-3">Company</th>
                   <th className="py-2 px-3">Role / Title</th>
                   <th className="py-2 px-3">Verification</th>
-                  <th className="py-2 px-3">Added</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
                 {data.leads.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-zinc-500">
+                    <td colSpan={5} className="py-6 text-center text-zinc-500">
                       No leads found in this workspace.
                     </td>
                   </tr>
@@ -808,9 +1159,6 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
                           lead.verification_status
                         )}
                       </td>
-                      <td className="py-2 px-3 text-zinc-400 tabular-nums whitespace-nowrap">
-                        {formatTs(lead.created_at)}
-                      </td>
                     </tr>
                   ))
                 )}
@@ -819,6 +1167,28 @@ export function AdminWorkspaceInspector({ workspaceId }: { workspaceId: string }
           </div>
         </div>
       )}
+
+      {/* Campaign Deep Drawer */}
+      <AdminCampaignDrawer
+        workspaceId={workspaceId}
+        campaignId={editingCampaignId}
+        defaultTicketId={ticketInput || defaultTicketId}
+        onClose={() => setEditingCampaignId(null)}
+        onUpdated={loadWorkspace}
+        onRequireStepUp={promptStepUp}
+      />
+
+      {/* Inline Step-Up MFA Verification Modal */}
+      <AdminStepUpModal
+        open={stepUpState.open}
+        actionLabel={stepUpState.label}
+        onClose={() => setStepUpState({ open: false, label: '', retryFn: null })}
+        onVerified={async () => {
+          const retry = stepUpState.retryFn;
+          setStepUpState({ open: false, label: '', retryFn: null });
+          if (retry) await retry();
+        }}
+      />
     </div>
   );
 }

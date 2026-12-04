@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Building2,
   ClipboardList,
+  LifeBuoy,
   Lock,
   ShieldCheck,
 } from 'lucide-react';
@@ -24,12 +25,33 @@ interface AdminShellProps {
 
 const NAV_ITEMS = [
   { href: '/admin', label: 'Overview', icon: Activity, exact: true },
+  { href: '/admin/tickets', label: 'Tickets', icon: LifeBuoy, exact: false },
   { href: '/admin/workspaces', label: 'Workspaces', icon: Building2, exact: false },
   { href: '/admin/audit', label: 'Audit Log', icon: ClipboardList, exact: false },
 ];
 
 export function AdminShell({ admin, children }: AdminShellProps) {
   const pathname = usePathname();
+  const [openTicketsCount, setOpenTicketsCount] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    const loadCount = async () => {
+      try {
+        const res = await fetch('/api/admin/tickets?status=all', { cache: 'no-store' });
+        const json = await res.json();
+        if (active && res.ok && json.ok) {
+          setOpenTicketsCount(Number(json.open_count || 0));
+        }
+      } catch {}
+    };
+    loadCount();
+    const timer = setInterval(loadCount, 30_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [pathname]);
 
   return (
     <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col lg:flex-row">
@@ -67,7 +89,12 @@ export function AdminShell({ admin, children }: AdminShellProps) {
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate flex-1">{item.label}</span>
+                  {item.href === '/admin/tickets' && openTicketsCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#2563EB] text-[10px] font-semibold text-white tabular-nums shrink-0">
+                      {openTicketsCount}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -104,7 +131,7 @@ export function AdminShell({ admin, children }: AdminShellProps) {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <span className="text-[11px] font-mono text-zinc-400 bg-[#16161A] border border-white/[0.08] rounded px-2 py-0.5">
-              PHASE 1 · READ-ONLY
+              PHASE 2 · WORKBENCH
             </span>
           </div>
         </header>

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { handleWorkspaceError } from '@/lib/workspace';
+import { recordOpsErrorEvent } from '@/lib/ops-telemetry';
 
 export const DEFAULT_MAX_JSON_BYTES = 256 * 1024; // 256 KB
 export const BULK_IMPORT_MAX_JSON_BYTES = 4 * 1024 * 1024; // 4 MB
@@ -250,6 +251,40 @@ export function safeApiError(
     error_code: safeCode,
     error: err instanceof Error ? { name: err.name, message: err.message } : err,
   });
+
+  const isCriticalAuthOrBilling =
+    status === 401 ||
+    status === 402 ||
+    status === 403 ||
+    /billing|razorpay|auth|oauth|admin/i.test(opts.service || '');
+
+  if (status >= 500 || isCriticalAuthOrBilling) {
+    let routePath: string | null = null;
+    try {
+      if (opts.request?.url) {
+        routePath = new URL(opts.request.url).pathname;
+      }
+    } catch {}
+    const rawMsg =
+      err instanceof Error
+        ? err.message
+        : typeof (err as any)?.message === 'string'
+        ? (err as any).message
+        : publicMessage;
+    void recordOpsErrorEvent({
+      workspaceId: opts.workspaceId || null,
+      source: 'api',
+      route: routePath || opts.service,
+      statusCode: status,
+      errorCode: safeCode,
+      message: rawMsg,
+      correlationId,
+      metadata: {
+        service: opts.service,
+        action: opts.action,
+      },
+    });
+  }
 
   return NextResponse.json(
     {

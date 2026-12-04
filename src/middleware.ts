@@ -134,6 +134,9 @@ export async function middleware(request: NextRequest) {
     const contentLengthHeader = request.headers.get('content-length');
     if (contentLengthHeader) {
       const contentLength = Number(contentLengthHeader);
+      const isSupportMediaUpload =
+        (pathname.startsWith('/api/support/tickets/') || pathname.startsWith('/api/admin/tickets/')) &&
+        pathname.endsWith('/upload');
       const isBulkOrUploadRoute =
         pathname === '/api/leads' ||
         pathname === '/api/leads/parse-file' ||
@@ -142,7 +145,11 @@ export async function middleware(request: NextRequest) {
         pathname === '/api/ai-agent/upload' ||
         pathname === '/api/profile/avatar' ||
         pathname.endsWith('/knowledge');
-      const maxAllowedBytes = isBulkOrUploadRoute ? 4 * 1024 * 1024 : 256 * 1024;
+      const maxAllowedBytes = isSupportMediaUpload
+        ? 26 * 1024 * 1024
+        : isBulkOrUploadRoute
+        ? 4 * 1024 * 1024
+        : 256 * 1024;
       if (Number.isFinite(contentLength) && contentLength > maxAllowedBytes) {
         return applySecurityHeaders(
           NextResponse.json(

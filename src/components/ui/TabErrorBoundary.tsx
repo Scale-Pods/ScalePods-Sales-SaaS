@@ -31,6 +31,19 @@ export class TabErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error(`[TabErrorBoundary:${this.props.tabName}]`, error, info.componentStack);
+    try {
+      void fetch('/api/telemetry/client-error', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: error?.message || `Render error in ${this.props.tabName}`,
+          route: typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/',
+          errorCode: 'TAB_ERROR_BOUNDARY',
+          componentStack: info?.componentStack?.slice(0, 1200) || undefined,
+          boundary: `TabErrorBoundary:${this.props.tabName}`,
+        }),
+      }).catch(() => {});
+    } catch {}
   }
 
   render() {

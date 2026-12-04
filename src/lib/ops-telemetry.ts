@@ -165,3 +165,35 @@ export async function recordBillingWebhookEvent(input: {
     console.warn('[ops-telemetry] billing_webhook_events upsert failed:', (err as any)?.message || err);
   }
 }
+
+export async function recordOpsErrorEvent(input: {
+  workspaceId?: string | null;
+  userId?: string | null;
+  source: 'api' | 'client' | 'worker';
+  route?: string | null;
+  statusCode?: number | null;
+  errorCode?: string | null;
+  message: string;
+  correlationId?: string | null;
+  metadata?: Record<string, unknown> | null;
+}): Promise<void> {
+  try {
+    const opsDb = getOpsDb();
+    await opsDb.from('error_events').insert({
+      workspace_id: input.workspaceId || null,
+      user_id: input.userId || null,
+      source: input.source,
+      route: input.route ? String(input.route).slice(0, 300) : null,
+      status_code:
+        typeof input.statusCode === 'number' && Number.isFinite(input.statusCode)
+          ? Math.round(input.statusCode)
+          : null,
+      error_code: input.errorCode ? String(input.errorCode).slice(0, 100) : null,
+      message: sanitizeTransportError(input.message || 'Unknown error').slice(0, 1200),
+      correlation_id: input.correlationId ? String(input.correlationId).slice(0, 100) : null,
+      metadata: input.metadata || {},
+    });
+  } catch (err) {
+    console.warn('[ops-telemetry] error_events insert failed:', (err as any)?.message || err);
+  }
+}
